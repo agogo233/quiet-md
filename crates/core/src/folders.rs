@@ -100,6 +100,47 @@ impl Store {
         }
     }
 
+    /// The library's journal folder (`journal::is_folder_name`, at its top level; the oldest
+    /// if there are more), made as `make` when there is none and `make` is given.
+    pub fn journal_folder(&mut self, make: Option<&str>) -> Result<Option<String>> {
+        let found = self.index.iter().filter(|(_, m)| !m.local() && m.parent.is_none() && m.folder.as_deref().is_some_and(crate::journal::is_folder_name))
+            .min_by_key(|(k, m)| (m.created, k.as_str())).map(|(k, _)| k.clone());
+        match (found, make) {
+            (Some(f), _) => Ok(Some(f)),
+            (None, Some(name)) => self.create_folder(name, None).map(Some),
+            (None, None) => Ok(None),
+        }
+    }
+
+    /// 今日日志: today's page in the journal folder — an exact title first, else the latest
+    /// page whose title starts with today's date; made from a 日报 template (its name holds
+    /// 日报 / 日志 / journal / daily) or, with none, a blank page titled after the date.
+    pub fn journal_today(&mut self, now: u64, zh: bool) -> Result<String> {
+        let (date, exact) = (crate::journal::today_date(now), crate::journal::today_title(now, zh));
+        let Some(lf) = self.journal_folder(Some(crate::journal::folder_name(zh)))? else { anyhow::bail!("没有日志文件夹") };
+        let name = |m: &Meta| m.folder.clone().unwrap_or_else(|| m.name.clone().unwrap_or_else(|| stem_of(base_name(&m.rel)).to_string()));
+        let mut found: Option<(String, u64)> = None;
+        for (id, m) in &self.index {
+            if m.local() || m.parent.as_deref() != Some(lf.as_str()) { continue }
+            let n = name(m);
+            if n == exact { return Ok(id.clone()) }
+            if n.starts_with(&date) && found.as_ref().is_none_or(|(_, t)| m.modified > *t) { found = Some((id.clone(), m.modified)); }
+        }
+        if let Some((id, _)) = found { return Ok(id) }
+        let tpl = self.templates().into_iter().find(|id| {
+            let m = &self.index[id];
+            m.folder.is_none() && crate::journal::is_template_name(&name(m))
+        });
+        if let Some(t) = tpl {
+            let new = self.from_template(&t, Some(&lf), now, zh)?;
+            // a template whose title does not begin with {{date}} would otherwise make a new page every day
+            self.rename(&new, &exact)?;
+            return Ok(new)
+        }
+        let doc = crate::model::Document { title: crate::model::RichText::plain(exact), ..Default::default() };
+        self.create_from_in(&doc, Some(&lf))
+    }
+
     /// The templates in the library's templates folder, in its order: pages of any kind and folders.
     pub fn templates(&mut self) -> Vec<String> {
         let Ok(Some(t)) = self.templates_folder(None) else { return vec![] };

@@ -86,6 +86,7 @@ mod page_keys;
 mod printing;
 mod search;
 mod comments_page;
+mod tasks_page;
 mod assets_page;
 mod phone;
 mod phone_nav;

@@ -319,7 +319,20 @@ impl Workspace {
         // 排序: next to 添加文件夹, always — the root's loose documents are sorted by it too, with
         // no top-level folder among them. A phone's drawer has none.
         let sort = (!self.drawer(window)).then(|| self.root_sort_button(cx));
-        let header = self.sidebar_header(Some(div().flex().items_center().gap(px(crate::app::HEADER_ACTIONS_GAP)).children(add).children(sort)), cx);
+        // 今日日志: one tap opens today's page; the tip says the date so a late-night click is unambiguous.
+        let journal = (!self.drawer(window)).then(|| {
+            let date = crate::time::expand_date("YYYY-MM-DD", fdl_core::time::now());
+            crate::ui::header_icon("section-journal", "ft-date")
+                .tip(crate::localized_format!("今日日志 · {}", "Today's Journal · {}", date), None)
+                .on_click(cx.listener(|w, _, window, cx| w.open_journal(window, cx)))
+        });
+        // 所有待办: one tap for every note's unchecked tasks, whatever folder is open.
+        let todos = (!self.drawer(window)).then(|| {
+            crate::ui::header_icon("section-todos", "list-todo")
+                .tip(crate::settings::tr("所有待办", "All to-dos"), None)
+                .on_click(cx.listener(|w, _, window, cx| w.open_tasks_page(None, window, cx)))
+        });
+        let header = self.sidebar_header(Some(div().flex().items_center().gap(px(crate::app::HEADER_ACTIONS_GAP)).children(journal).children(todos).children(add).children(sort)), cx);
 
         let nav = div().flex_none();
 

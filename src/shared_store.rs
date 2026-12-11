@@ -696,6 +696,8 @@ impl SharedStore {
     pub fn can_have_children(&self, id: &str) -> bool { top_of_row(id).is_none() && self.on(id, |s| s.can_have_children(id)).unwrap_or(false) }
     /// 从模板新建: template `id` copied into `parent` (both in one top-level folder), filled at `now`.
     pub fn from_template(&mut self, id: &str, parent: Option<&str>, now: u64, zh: bool) -> Result<String> { self.put(parent, |s, parent| s.from_template(id, parent, now, zh)) }
+    /// 今日日志: today's page in the active top-level folder's journal folder, made if needed.
+    pub fn journal_today(&mut self, now: u64, zh: bool) -> Result<String> { self.put(None, |s, _| s.journal_today(now, zh)) }
     /// The templates of the top-level folder a new entry in `parent` goes to, and that folder's key.
     pub fn templates_for(&self, parent: Option<&str>) -> (Option<String>, Vec<String>) {
         let key = match parent.and_then(top_of_row) { Some(k) => Some(k.to_string()), None => match parent { Some(p) => self.top_of(p), None => self.active_top() } };

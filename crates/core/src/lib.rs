@@ -33,6 +33,7 @@ pub mod git_push;
 mod format_fuzz_tests;
 pub mod guides;
 pub mod html_page;
+pub mod journal;
 pub mod lang;
 pub mod markdown;
 pub mod merge;

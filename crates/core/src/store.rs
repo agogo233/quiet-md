@@ -579,7 +579,9 @@ struct Parsed { title: String, icon: Option<String>, body: std::sync::Arc<str>, 
     /// a move can break, as paths from the file (`Store::file_refs`): what a move may have to rewrite.
     files: Vec<String>,
     /// How many 评论 threads the file holds (DocxXML; a Markdown page's are in its sidecars).
-    comments: usize, tags: Vec<String>, aliases: Vec<String> }
+    comments: usize, tags: Vec<String>, aliases: Vec<String>,
+    /// Todo blocks as (position in `for_each_block` order, done, text), for 所有待办.
+    todos: Vec<(usize, bool, String)> }
 
 /// `Store::parsed` kept between launches (#170): reading every document again
 /// on launch took ~0.45 s a file on Windows, where each read is scanned. By
@@ -587,7 +589,7 @@ struct Parsed { title: String, icon: Option<String>, body: std::sync::Arc<str>, 
 /// are this machine's mtimes, so it lives in the cache folder, not in the
 /// (possibly synced) library. Bump `PARSED_CACHE` when what `list` takes from
 /// a file changes; a release discards it anyway.
-const PARSED_CACHE: u32 = 10;
+const PARSED_CACHE: u32 = 11;
 
 #[derive(Serialize, Deserialize)]
 struct ParsedCache { version: String, docs: HashMap<PathBuf, CachedDoc> }
@@ -611,6 +613,8 @@ struct CachedDoc {
     tags: Vec<String>,
     #[serde(default)]
     aliases: Vec<String>,
+    #[serde(default)]
+    todos: Vec<(usize, bool, String)>,
 }
 
 /// A document's plain links to files, and its `[[…]]` links (`quiet-wiki:`, which a move may
@@ -2216,6 +2220,15 @@ impl Store {
         (now, Some(gone), changes)
     }
 
+    /// 所有待办: every listed document's todo blocks as (position, done, text). Markdown
+    /// pages are included: their todos are in the page, unlike their 评论.
+    pub fn todo_docs(&self) -> Vec<(String, Vec<(usize, bool, String)>)> {
+        self.parsed.iter()
+            .filter(|(id, p)| !p.2.todos.is_empty() && self.index.contains_key(id.as_str()))
+            .map(|(id, (_, _, p))| (id.clone(), p.todos.clone()))
+            .collect()
+    }
+
     /// Where the library keeps its own files: `.quiet/`, the top in the old layout.
     /// 版本历史 lives in `.quiet/` in either layout, so a library that has
     /// not moved to folders yet never grows a visible `history/` folder.
@@ -2981,7 +2994,7 @@ impl Store {
                     let Ok(text) = (if table { Ok(String::new()) } else { crate::vfs::read_to_string(&p) }) else { continue };
                     let doc = if table { Document::default() } else { self.parse_doc(&id, &text).unwrap_or_default() };
                     let body = if table { crate::table::block_text(&self.top_dir, &crate::table::TableRef::new(p.strip_prefix(&self.top_dir).map(|r| r.to_string_lossy().into_owned()).unwrap_or_default())) } else { doc.plain_text() };
-                    let parsed = Parsed { title: doc.title.text.clone(), icon: doc.icon.clone(), body: body.into(), props: doc.props.clone().map(Into::into), reminders: doc.reminders(), links: if table { self.table_links(&p) } else { doc.doc_links() }, files: self.file_refs(&id, &doc), comments: doc.comments.len(), tags: doc.tags(), aliases: doc.aliases() };
+                    let parsed = Parsed { title: doc.title.text.clone(), icon: doc.icon.clone(), body: body.into(), props: doc.props.clone().map(Into::into), reminders: doc.reminders(), links: if table { self.table_links(&p) } else { doc.doc_links() }, files: self.file_refs(&id, &doc), comments: doc.comments.len(), tags: doc.tags(), aliases: doc.aliases(), todos: doc.todos() };
                     if let Some((t, len)) = stamp { self.parsed.insert(id.clone(), (t, len, parsed.clone())); }
                     parsed
                 }
@@ -3510,7 +3523,7 @@ impl Store {
                     let Ok(text) = (if table { Ok(String::new()) } else { crate::vfs::read_to_string(&p) }) else { continue };
                     let doc = if table { Document::default() } else { self.parse_doc(&id, &text).unwrap_or_default() };
                     let body = if table { crate::table::block_text(&self.top_dir, &crate::table::TableRef::new(p.strip_prefix(&self.top_dir).map(|r| r.to_string_lossy().into_owned()).unwrap_or_default())) } else { doc.plain_text() };
-                    let parsed = Parsed { title: doc.title.text.clone(), icon: doc.icon.clone(), body: body.into(), props: doc.props.clone().map(Into::into), reminders: doc.reminders(), links: if table { self.table_links(&p) } else { doc.doc_links() }, files: self.file_refs(&id, &doc), comments: doc.comments.len(), tags: doc.tags(), aliases: doc.aliases() };
+                    let parsed = Parsed { title: doc.title.text.clone(), icon: doc.icon.clone(), body: body.into(), props: doc.props.clone().map(Into::into), reminders: doc.reminders(), links: if table { self.table_links(&p) } else { doc.doc_links() }, files: self.file_refs(&id, &doc), comments: doc.comments.len(), tags: doc.tags(), aliases: doc.aliases(), todos: doc.todos() };
                     if let Some((t, len)) = stamp { self.parsed.insert(id.clone(), (t, len, parsed.clone())); reparsed = true; }
                     parsed
                 }
@@ -3646,7 +3659,7 @@ impl Store {
             let Some(d) = docs.remove(&self.path(&id)) else { continue };
             let reminders = d.reminders.into_iter().map(|(expire, notify, should_notify, whole_day)| crate::model::InlineReminder { expire, notify, should_notify, whole_day }).collect();
             let links = d.links.into_iter().map(|(target, block, line)| crate::model::DocLink { target, block, line }).collect();
-            self.parsed.insert(id, (d.modified, d.len, Parsed { title: d.title, icon: d.icon, body: d.body.into(), props: d.props.map(Into::into), reminders, links, files: d.files, comments: d.comments, tags: d.tags, aliases: d.aliases }));
+            self.parsed.insert(id, (d.modified, d.len, Parsed { title: d.title, icon: d.icon, body: d.body.into(), props: d.props.map(Into::into), reminders, links, files: d.files, comments: d.comments, tags: d.tags, aliases: d.aliases, todos: d.todos }));
         }
     }
 
@@ -3658,7 +3671,7 @@ impl Store {
             files: p.files.clone(),
             comments: p.comments,
             props: p.props.as_deref().map(str::to_string), tags: p.tags.clone(),
-            aliases: p.aliases.clone(),
+            aliases: p.aliases.clone(), todos: p.todos.clone(),
         })).collect();
         let path = parsed_cache_path(&self.top_dir, &self.key);
         if let Some(dir) = path.parent() { crate::vfs::create_dir_all(dir)?; }
@@ -11147,6 +11160,39 @@ mod tests {
         assert_eq!(s.templates().len(), 3);
     }
 
+    /// 今日日志: the journal folder is made on first use; an exact title wins, a same-day
+    /// prefix is the fallback, and a 日报 template fills `{{date}}` into a new page.
+    #[test]
+    fn journal_today_finds_or_makes_the_page() {
+        let lib = Lib::new("journal");
+        let mut s = lib.open();
+        let at = |d: u32| crate::time::local_to_unix(2026, 12, d, 9, 30) as u64;
+        assert!(s.journal_folder(None).unwrap().is_none());
+        let made = s.journal_today(at(11), true).unwrap();
+        let j = s.journal_folder(None).unwrap().unwrap();
+        assert_eq!(s.index[&made].parent.as_deref(), Some(j.as_str()));
+        assert_eq!(s.load(&made).unwrap().title.text, "2026-12-11 工作日报");
+        // the same day opens the same page; a hand-made same-day page is found by prefix
+        assert_eq!(s.journal_today(at(11) + 3600, true).unwrap(), made);
+        let hand = s.create_from_in(&doc("2026-12-12 随手记"), Some(&j)).unwrap();
+        assert_eq!(s.journal_today(at(12), true).unwrap(), hand);
+        let exact = s.create_from_in(&doc("2026-12-12 工作日报"), Some(&j)).unwrap();
+        assert_eq!(s.journal_today(at(12), true).unwrap(), exact);
+        // a 日报 template is used for a day with no page; its {{date}} fills
+        let t = s.templates_folder(Some("模板")).unwrap().unwrap();
+        let tpl = s.create_from_in(&doc("{{date}} 工作日报"), Some(&t)).unwrap();
+        let from_tpl = s.journal_today(at(13), true).unwrap();
+        assert_ne!(from_tpl, tpl);
+        assert_eq!(s.load(&from_tpl).unwrap().title.text, "2026-12-13 工作日报");
+        assert_eq!(s.journal_today(at(13), true).unwrap(), from_tpl);
+        // a template that is not a daily one is ignored: the next day is blank, titled
+        // after the interface's language when there is no matching template
+        let other = Lib::new("journal-plain");
+        let mut plain = other.open();
+        let blank = plain.journal_today(at(14), false).unwrap();
+        assert_eq!(plain.load(&blank).unwrap().title.text, "2026-12-14 Daily log");
+    }
+
     /// 存为模板 in a library without a templates folder makes one, named as asked.
     #[test]
     fn saving_a_template_makes_the_folder() {
@@ -11158,6 +11204,28 @@ mod tests {
         let t = s.templates_folder(None).unwrap().unwrap();
         assert_eq!((s.index[&t].folder.as_deref(), s.index[&saved].parent.as_deref()), (Some("Templates"), Some(t.as_str())));
         assert_eq!(s.load(&saved).unwrap().title.text, "会议纪要");
+    }
+
+    /// 所有待办: todos are collected in block order, nested ones included, and read from
+    /// the parsed cache (so a fresh listing finds them without reading every file).
+    #[test]
+    fn todos_are_collected_and_read_from_the_cache() {
+        use crate::model::{Block, BlockKind, RichText};
+        let todo = |text: &str, done: bool| Block::new(BlockKind::Todo { done }, RichText::plain(text));
+        let mut d = doc("待办清单");
+        d.blocks.push(todo("甲", false));
+        d.blocks.push(Block::text("前言").with_children(vec![todo("乙", false)]));
+        d.blocks.push(todo("丙", true));
+        assert_eq!(d.todos(), vec![(0, false, "甲".into()), (2, false, "乙".into()), (3, true, "丙".into())]);
+        let lib = Lib::new("todos");
+        let mut s = lib.open();
+        let id = s.create_from(&d).unwrap();
+        s.list();
+        assert_eq!(s.todo_docs(), vec![(id.clone(), d.todos())]);
+        // the cache round-trips and a fresh store reads it without parsing
+        s.save_parsed().unwrap();
+        let fresh = lib.open();
+        assert_eq!(fresh.todo_docs(), vec![(id, d.todos())]);
     }
 
     /// A 数据表's 笔记 cells are links to their notes (#504): the note's 反向引用 lists the table,

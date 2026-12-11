@@ -1213,6 +1213,19 @@ impl Document {
         out
     }
 
+    /// Todo blocks as (position in `for_each_block` order, done, text): the position
+    /// reopens a page at the same block (`Workspace::open_at`), even in Markdown whose
+    /// block ids change on every parse. Nested blocks and table cells are included.
+    pub fn todos(&self) -> Vec<(usize, bool, String)> {
+        let mut out = vec![];
+        let mut ord = 0;
+        self.for_each_block(|b| {
+            if let BlockKind::Todo { done } = b.kind { out.push((ord, done, b.text.plain_text())); }
+            ord += 1;
+        });
+        out
+    }
+
     /// Its @文档 mentions, one per (target, block): the block's position in
     /// `for_each_block` order and its text, for 反向引用.
     pub fn doc_links(&self) -> Vec<DocLink> {
