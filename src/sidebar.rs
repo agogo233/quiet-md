@@ -316,22 +316,22 @@ impl Workspace {
         // Not in a phone's drawer: folders aren't added there.
         let add = (!self.drawer(window) && !crate::cloud::sync_first()).then(|| crate::ui::header_icon("section-add", "folder-plus").tip(if cfg!(target_family = "wasm") { crate::settings::tr("新建文件夹", "New Folder") } else { crate::settings::tr("添加文件夹", "Add Folder") }, Some(crate::shortcuts::hint("workspace::OpenFolder", "⌘ + ⇧ + O")))
             .on_click(cx.listener(|w, _: &ClickEvent, window, cx| w.open_folder_dialog(window, cx))));
+        // 今日日志: one tap opens today's page; the tip says the date so a late-night click is unambiguous.
+        let journal = if !self.drawer(window) {
+            let date = crate::time::expand_date("YYYY-MM-DD", fdl_core::time::now());
+            Some(crate::ui::header_icon("section-journal", "ft-date")
+                .tip(&crate::localized_format!("今日日志 · {}", "Today's Journal · {}", date), None)
+                .on_click(cx.listener(|w, _, window, cx| w.open_journal(window, cx))))
+        } else { None };
+        // 所有待办: one tap for every note's unchecked tasks, whatever folder is open.
+        let todos = if !self.drawer(window) {
+            Some(crate::ui::header_icon("section-todos", "list-todo")
+                .tip(crate::settings::tr("所有待办", "All to-dos"), None)
+                .on_click(cx.listener(|w, _, window, cx| w.open_tasks_page(None, window, cx))))
+        } else { None };
         // 排序: next to 添加文件夹, always — the root's loose documents are sorted by it too, with
         // no top-level folder among them. A phone's drawer has none.
         let sort = (!self.drawer(window)).then(|| self.root_sort_button(cx));
-        // 今日日志: one tap opens today's page; the tip says the date so a late-night click is unambiguous.
-        let journal = (!self.drawer(window)).then(|| {
-            let date = crate::time::expand_date("YYYY-MM-DD", fdl_core::time::now());
-            crate::ui::header_icon("section-journal", "ft-date")
-                .tip(&crate::localized_format!("今日日志 · {}", "Today's Journal · {}", date), None)
-                .on_click(cx.listener(|w, _, window, cx| w.open_journal(window, cx)))
-        });
-        // 所有待办: one tap for every note's unchecked tasks, whatever folder is open.
-        let todos = (!self.drawer(window)).then(|| {
-            crate::ui::header_icon("section-todos", "list-todo")
-                .tip(crate::settings::tr("所有待办", "All to-dos"), None)
-                .on_click(cx.listener(|w, _, window, cx| w.open_tasks_page(None, window, cx)))
-        });
         let header = self.sidebar_header(Some(div().flex().items_center().gap(px(crate::app::HEADER_ACTIONS_GAP)).children(journal).children(todos).children(add).children(sort)), cx);
 
         let nav = div().flex_none();
