@@ -5996,7 +5996,6 @@ dependencies = [
  "libloading",
  "log",
  "markup5ever_rcdom",
- "minisign-verify",
  "miniz_oxide 0.9.1",
  "notify",
  "objc",
