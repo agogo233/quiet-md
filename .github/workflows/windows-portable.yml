@@ -1,0 +1,99 @@
+name: Windows x64 portable
+
+# Builds the Windows x64 portable ZIP (scripts/package-windows.ps1) on every push to main
+# and on manual runs, verifies the package is complete, then publishes its unpacked files
+# as a flat artifact so one download-extraction yields them directly — no zip-in-zip.
+#
+# Note: scripts/package-windows.ps1 always builds the Inno installer too; it is not
+# uploaded here. Google sign-in needs QUIET_GOOGLE_DESKTOP_SECRET (absent on forks), but
+# packaging still succeeds without it — the portable build just can't sign in.
+
+on:
+  push:
+    branches: [main]
+    # Docs-only pushes skip the build. Pull requests are out of scope: this fork's CI
+    # exists to produce the Windows portable artifact, not to review changes.
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'site/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Per event, so a manual run always finishes (it never cancels a push run, and vice versa).
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  # Pushes cancel superseded runs; manual runs always complete.
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  portable:
+    name: Windows x64 portable
+    runs-on: windows-2022
+    # ci.yml's Windows job fits a release build, full checks, packaging and a self-test in
+    # 75 minutes; a bare dist build plus packaging is strictly less.
+    timeout-minutes: 75
+    env:
+      # Built into the exe for Google sign-in (crates/core/src/remote/cloud/signin.rs).
+      # Empty here (fork without the secret) means the portable build simply can't sign in.
+      QUIET_GOOGLE_DESKTOP_SECRET: ${{ secrets.QUIET_GOOGLE_DESKTOP_SECRET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # Enter the VS dev shell so the MSVC build and VCToolsRedistDir (vcruntime140.dll) are
+      # available, then build and package both the installer and the portable ZIP.
+      - name: Build and package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual Studio C++ tools were not found' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          & scripts/package-windows.ps1 -Iscc "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
+
+      # The portable ZIP must contain every file it should. Compare the ZIP's entries against
+      # what actually came out, so nothing is missing, and assert the critical binaries are
+      # there (the packaging script also throws on copy failure — this is the belt and suspenders).
+      - name: Unpack the portable ZIP and check no file is missing
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem 'dist/windows/unsigned/quiet-md-*-windows-x64-portable.zip' | Select-Object -First 1
+          if (!$zip) { throw 'No portable ZIP found' }
+          $out = 'windows-x64-portable'
+          Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
+          Expand-Archive -Path $zip.FullName -DestinationPath $out -Force
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+          try {
+            $inZip = $archive.Entries | Where-Object { $_.Name } | ForEach-Object { $_.Name }
+          } finally {
+            $archive.Dispose()
+          }
+          $unpacked = Get-ChildItem $out -File | ForEach-Object { $_.Name }
+          $missing = $inZip | Where-Object { $unpacked -notcontains $_ }
+          if ($missing) { throw "Files present in the ZIP but missing after unpacking: $($missing -join ', ')" }
+          $critical = 'quiet_md.exe', 'quiet.exe', 'vcruntime140.dll'
+          $absent = $critical | Where-Object { $unpacked -notcontains $_ }
+          if ($absent) { throw "Critical binaries missing from the portable package: $($absent -join ', ')" }
+          Write-Host "Portable contents ($($unpacked.Count) files): $($unpacked -join ', ')"
+
+      # The unpacked files, not the ZIP: download-artifact's own archive wraps whatever is
+      # uploaded, so shipping the ZIP here would make two archive layers to peel.
+      - name: Upload portable files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-x64-portable
+          path: windows-x64-portable/*
+          if-no-files-found: error
+          retention-days: 7
