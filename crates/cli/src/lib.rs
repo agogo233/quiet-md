@@ -21,7 +21,6 @@ mod session;
 mod sync;
 mod table_schema;
 mod tables;
-mod usage;
 
 use std::collections::HashMap;
 use std::io::{IsTerminal, Read};
@@ -535,19 +534,16 @@ fn to_calls(cmd: &str, a: &mut Args, input: &mut Input) -> R<(Vec<(String, Value
 /// The command line after the program's name: `quiet` itself (src/main.rs), or the app's binary
 /// run as `quiet` (a link of that name on macOS, `quiet_md --cli` from quiet.exe on Windows).
 pub fn main(mut raw: Vec<String>) -> ! {
-    // `usage::count` restarts whichever binary this is with `--cli` first.
+    // The app runs this binary with `--cli` first (Windows quiet.exe); peel it.
     if raw.first().map(String::as_str) == Some("--cli") { raw.remove(0); }
     let json_out = wants_json(&raw);
-    if raw.first().map(String::as_str) == Some("__send-usage") { std::process::exit(usage::send()); }
-    if raw.first().map(String::as_str) == Some("mcp") { usage::count("mcp", true); std::process::exit(mcp::serve(raw[1..].to_vec())); }
-    let name = usage::name(&raw);
+    if raw.first().map(String::as_str) == Some("mcp") { std::process::exit(mcp::serve(raw[1..].to_vec())); }
     // Who writes: a script, or the CLI in whichever agent runs it (a page open in Quiet whose save
     // merges this change names it).
     let kind = if raw.first().map(String::as_str) == Some("run") { fdl_core::provenance::ActorKind::Script } else { fdl_core::provenance::ActorKind::Cli };
     fdl_core::provenance::set_actor(fdl_core::provenance::Actor::cli(kind));
     let mut out = String::new();
     let r = execute(raw, Input(None), &mut out);
-    usage::count(&name, r.is_ok());
     print!("{out}");
     if let Err(e) = r {
         if json_out { eprintln!("{}", e.json()); } else { eprintln!("{}", e.text()); }
@@ -572,7 +568,6 @@ pub fn execute(raw: Vec<String>, mut input: Input, out: &mut String) -> R<()> {
         // `guide import`: a write like the others, below.
         "guide" | "skill" if a.pos.first().map(String::as_str) != Some("import") => { *out += GUIDE; return Ok(()); }
         "version" => { *out += &format!("quiet {}\n", env!("CARGO_PKG_VERSION")); return Ok(()); }
-        "telemetry" => { *out += &usage::command(a.pos.first().map(String::as_str))?; return Ok(()); }
         _ if a.has("help") => { *out += &help::of(Some(&cmd))?; return Ok(()); }
         // The sidebar's list, which may be empty: no library to open first.
         "folders" => return app_control::folders(&a, out),

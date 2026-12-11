@@ -87,7 +87,7 @@ def main():
     source.mkdir()
     (source / ".quiet").mkdir()
     (source / ".quiet" / "preferences.json").write_text(json.dumps({
-        "appearance": "light", "language": "zh", "seen_version": "9.9.9", "auto_update": False, "usage_stats": False,
+        "appearance": "light", "language": "zh", "seen_version": "9.9.9",
     }), encoding="utf-8")
     (source / "JSON code.xml").write_text(
         '<title>JSON code</title>\n<h2>Keep heading</h2>\n'

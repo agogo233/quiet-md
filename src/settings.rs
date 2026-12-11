@@ -130,19 +130,10 @@ pub struct Preferences {
     /// Older builds' 快速新建笔记 switch. Read once: off clears that shortcut's key instead
     /// (`shortcuts::init`), and it is written back on; a cleared key is off now.
     pub quick_hotkey: bool,
-    /// Look for a new version now and then (update.rs).
-    pub auto_update: bool,
-    /// 匿名使用统计: the `quiet` command line tool's daily counts of which
-    /// commands ran (crates/cli/src/usage.rs reads it). None until the switch
-    /// is touched: it then follows 自动检查更新, as before there was a switch.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub usage_stats: Option<bool>,
     /// Light or dark look: "light", "dark", or empty to follow the system.
     pub appearance: String,
     /// The last version that opened this library (changelog.rs).
     pub seen_version: String,
-    /// The last version whose ready package a toast offered (update.rs): once per version.
-    pub update_offered: String,
     /// 关闭窗口后在系统托盘中继续运行 (Windows, Linux; tray.rs).
     pub close_to_tray: bool,
     /// The notice that Quiet went on running in the tray was shown (once).
@@ -348,7 +339,7 @@ fn system_lang() -> Lang {
 impl Default for Preferences {
     fn default() -> Self {
         let lang = system_lang();
-        Preferences { theme: String::new(), feishu: true, english: lang != Lang::Zh, language: lang.code().into(), remote_images: true, quick_hotkey: true, auto_update: true, usage_stats: None, appearance: String::new(), seen_version: String::new(), update_offered: String::new(), close_to_tray: true, tray_hinted: false, motion: String::new(), new_default: String::new(), last_new: String::new(), search_engine: String::new(), start_folder: false, browser: String::new(), opaque_window: false, emoji_style: String::new(), hide_outline: false, outline_right: false, profile_name: String::new(), profile_avatar: String::new(), comment_pane: String::new(), sidebar_closed: false, ui_font: String::new(), ui_family: String::new(), doc_family: String::new(), code_family: String::new(), doc_size: String::new(), line_height: String::new(), para_gap: String::new(), title_size: String::new(), page_width: String::new(), migrate_later: 0, find_regex: false, backspace_to_title: true, cjk_spacing: false, font_favorites: vec![], recent_doc_fonts: vec![], recent_ui_fonts: vec![], recent_code_fonts: vec![], quick_note_folder: String::new(), quick_note_path: String::new(), quick_note_name: String::new(), quick_note_drop_empty: false, sync_proxy: String::new(), typewriter: false, paragraph_focus: false, insert_menu: String::new(), link_schemes: vec![], vim: false, vim_ime: true, spell_check: true, grammar_check: false, spell_lang: String::new(), doc_info: false, image_width: String::new(), image_align: String::new(), custom_colors: vec![], board_top_picks: Default::default(), board: Default::default() }
+        Preferences { theme: String::new(), feishu: true, english: lang != Lang::Zh, language: lang.code().into(), remote_images: true, quick_hotkey: true, appearance: String::new(), seen_version: String::new(), close_to_tray: true, tray_hinted: false, motion: String::new(), new_default: String::new(), last_new: String::new(), search_engine: String::new(), start_folder: false, browser: String::new(), opaque_window: false, emoji_style: String::new(), hide_outline: false, outline_right: false, profile_name: String::new(), profile_avatar: String::new(), comment_pane: String::new(), sidebar_closed: false, ui_font: String::new(), ui_family: String::new(), doc_family: String::new(), code_family: String::new(), doc_size: String::new(), line_height: String::new(), para_gap: String::new(), title_size: String::new(), page_width: String::new(), migrate_later: 0, find_regex: false, backspace_to_title: true, cjk_spacing: false, font_favorites: vec![], recent_doc_fonts: vec![], recent_ui_fonts: vec![], recent_code_fonts: vec![], quick_note_folder: String::new(), quick_note_path: String::new(), quick_note_name: String::new(), quick_note_drop_empty: false, sync_proxy: String::new(), typewriter: false, paragraph_focus: false, insert_menu: String::new(), link_schemes: vec![], vim: false, vim_ime: true, spell_check: true, grammar_check: false, spell_lang: String::new(), doc_info: false, image_width: String::new(), image_align: String::new(), custom_colors: vec![], board_top_picks: Default::default(), board: Default::default() }
     }
 }
 
@@ -688,7 +679,7 @@ impl Page {
 
 /// The sidebar list, one evenly spaced run (ten rows need no unlabelled
 /// groups); `None` is 回收站 (its own view, shown with this sidebar). 更新日志
-/// sits by 关于, which says where updates stand.
+/// sits by 关于.
 const NAV: [Option<Page>; 10] = [Some(Page::General), Some(Page::Appearance), Some(Page::Editing), Some(Page::Agents), Some(Page::Shortcuts), Some(Page::Sync), Some(Page::Privacy), None, Some(Page::Changelog), Some(Page::About)];
 
 // ---- controls (switch on the accent, 30pt buttons, grouped rows)
@@ -1732,8 +1723,6 @@ impl Workspace {
             self.show_toast_kind(ui::ToastKind::Error, &format!("{}: {e}", tr("设置保存失败", "Saving settings failed")), cx);
             return;
         }
-        // 匿名使用统计 off: forget the app's id and waiting days.
-        if old.usage_stats.unwrap_or(old.auto_update) && !p.usage_stats.unwrap_or(p.auto_update) { crate::usage::forget(); }
         if p.appearance != old.appearance { apply_appearance(&p.appearance); }
         if p.close_to_tray != old.close_to_tray { crate::tray::sync(); }
         if p.doc_family != old.doc_family { crate::fonts::probe(&p.doc_family, cx); }
@@ -1995,7 +1984,7 @@ impl Workspace {
                     segmented("pref-start", &[tr("上次文档", "Last document"), tr("文档文件夹", "Documents folder")], p.start_folder as usize,
                         |w, i, cx| w.set_pref(|p| p.start_folder = i == 1, cx), cx)).into_any_element()),
                 // macOS keeps running after the last window closes anyway
-                crate::tray::SUPPORTED.then(|| row(tr("关闭窗口后在系统托盘中继续运行", "Keep running in the system tray when windows close"), desc(tr("同步、检查更新照常进行；从托盘菜单或按 Ctrl+Q 退出。", "Sync and update checks go on; quit from the tray menu or with Ctrl+Q.")),
+                crate::tray::SUPPORTED.then(|| row(tr("关闭窗口后在系统托盘中继续运行", "Keep running in the system tray when windows close"), desc(tr("同步照常进行；从托盘菜单或按 Ctrl+Q 退出。", "Sync goes on; quit from the tray menu or with Ctrl+Q.")),
                     switch("pref-tray", p.close_to_tray).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.close_to_tray = !p.close_to_tray, cx)))).into_any_element()),
                 (!cfg!(target_family = "wasm") && crate::autostart::supported()).then(|| row(tr("登录时启动 Quiet", "Open Quiet at login"),
                     desc(if cfg!(target_os = "macos") { tr("登录后在后台运行，不打开窗口。", "It runs in the background after you log in, with no window open.") }
@@ -2026,11 +2015,6 @@ impl Workspace {
             .child(group("group-privacy", None, [
                 Some(row(tr("自动下载网络图片", "Download web images"), desc(tr("关闭后不联网，网络图片显示为占位，点击单独加载。", "When off the app stays offline; web images show a placeholder you can click to load.")),
                     switch("pref-remote", p.remote_images).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.remote_images = !p.remote_images, cx)))).into_any_element()),
-                // the web is always the latest build
-                (!cfg!(target_family = "wasm")).then(|| row(tr("自动检查更新", "Check for updates automatically"), desc(tr("只读取一份版本信息，不发送任何数据；新版本由你决定何时下载安装。", "Reads a version file and sends nothing about you; you decide when to download and install.")),
-                    switch("pref-update", p.auto_update).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.auto_update = !p.auto_update, cx)))).into_any_element()),
-                Some(row(tr("匿名使用统计", "Anonymous usage statistics"), desc(tr("Quiet 和命令行工具 quiet 每天发送一次匿名的使用次数，例如应用打开了几次、各命令运行了几次。只有计数，不含任何个人信息、文档内容或文件名。", "Quiet and the quiet command line tool send anonymous usage counts once a day, such as how often the app was opened and each command ran. Only counts: no personal information, documents or file names.")),
-                    switch("pref-usage-stats", p.usage_stats.unwrap_or(p.auto_update)).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.usage_stats = Some(!p.usage_stats.unwrap_or(p.auto_update)), cx)))).into_any_element()),
             ].into_iter().flatten().collect()))
             // 网络代理: every request Quiet makes on its own goes through it (moved here from 同步, 2026-12-08)
             .when(!cfg!(target_family = "wasm") && !cfg!(target_os = "ios"), |d| d.child(self.proxy_group(cx)))
@@ -2460,8 +2444,6 @@ impl Workspace {
                 // a phone signs in to sync: no "no account" there
                 else if cfg!(mobile) { tr("本地优先的笔记应用：文档就是你设备上的文件。", "Local-first notes: your documents are files on your device.") }
                 else { tr("本地优先的笔记应用：无需账号，文档就是你电脑上的文件。", "Local-first notes: no account, your documents are files on your computer.") })))
-            // the web is always the latest build, iOS updates through the App Store / TestFlight: nothing to update here
-            .when(!cfg!(any(target_family = "wasm", target_os = "ios")), |d| d.child(group("group-update", None, vec![update_row(cx).into_any_element()])))
             // The guides of this version beside the ones there are (a first launch's, maybe older).
             .child(group("group-guide", None, vec![row(tr("开始指南", "Getting started"), desc(tr("把这个版本的开始指南放进一个新文件夹，已有的指南和文档不变。", "Puts this version’s guide in a new folder; your existing guides and documents stay as they are.")),
                 button("import-guide", tr("重新导入", "Re-import")).on_click(cx.listener(|w, _, window, cx| w.import_guides(window, cx)))).into_any_element()]))
@@ -2477,60 +2459,6 @@ impl Workspace {
 /// 关于 › 官网 and 项目主页: the website and the source repository, opened in the 打开链接 browser.
 const SITE: &str = "https://quiet.md";
 const REPO: &str = "https://github.com/s1dashu/quiet-md";
-
-/// The header's update button, only once a new version has downloaded and
-/// verified in the background (update.rs): a small green disc with a white
-/// arrow, the size of the header's icon buttons, and one click restarts into
-/// it. Over the sidebar, beside its buttons; with the sidebar hidden, by the
-/// button that shows it again. While the helper waits for Quiet to quit, the
-/// arrow turns into a spinner. The download itself stays out of sight.
-pub(crate) fn update_pill(cx: &mut Context<Workspace>) -> Option<AnyElement> {
-    use crate::design::{color, Spinner};
-    use crate::update::State;
-    // iOS and Android update through their stores
-    if cfg!(mobile) { return None }
-    let state = crate::update::state(cx);
-    let tip = match &state {
-        State::Ready(m, _) => crate::localized_format!("重启以升级到 {}", "Restart to update to {}", m.version),
-        State::Installing(m) => crate::localized_format!("Quiet 退出后安装 {}", "{} installs when Quiet quits", m.version),
-        _ => return None,
-    };
-    let busy = matches!(state, State::Installing(_));
-    let disc = div().size(px(20.)).flex_none().rounded_full().flex().items_center().justify_center().bg(color::success())
-        .when(busy, |d| d.opacity(0.6).child(Spinner::new(14.).color(color::success_foreground()).id("update-busy")))
-        .when(!busy, |d| d.child(crate::ui::icon("update-arrow", 12., color::success_foreground())));
-    Some(div().id("update-pill").no_drag().size(px(crate::app::HEADER_ACTIONS_H)).flex_none().flex().items_center().justify_center()
-        .when(!busy, |d| d.cursor_control().hover(|s| s.opacity(0.9)))
-        .child(disc)
-        .children(crate::devtools::anchor_probe("update-pill"))
-        .tip(&tip, None)
-        .on_click(move |_, _, cx| if let State::Ready(..) = &state { crate::update::install(cx) })
-        .into_any_element())
-}
-
-/// 软件更新: where the updater stands and the one next step.
-fn update_row(cx: &mut Context<Workspace>) -> Div {
-    use crate::update::State;
-    let state = crate::update::state(cx);
-    let (title, detail): (SharedString, Option<SharedString>) = match &state {
-        State::Idle => (tr("软件更新", "Software update").into(), None),
-        State::Unsupported => (tr("软件更新", "Software update").into(), desc(tr("这个版本不能自动更新，请从网站下载新版本。", "This copy cannot update itself. Download new versions from the website."))),
-        State::Checking => (tr("正在检查更新…", "Checking for updates…").into(), None),
-        State::Current => (tr("已是最新版本", "Quiet is up to date").into(), None),
-        State::Available(m) => (crate::localized_format!("新版本 {} 可用", "Version {} is available", m.version).into(), None),
-        State::Downloading(m) => (crate::localized_format!("正在后台下载 {}（{:.0}%）", "Downloading {} in the background ({:.0}%)", m.version, crate::update::progress(m) * 100.).into(), desc(tr("下载完成后会提示你重启。", "Quiet asks you to restart once it has downloaded."))),
-        State::Ready(m, _) => (crate::localized_format!("{} 已准备好", "{} is ready to install", m.version).into(), desc(tr("重启后完成更新，打开的文档会先保存。", "Quiet restarts to finish; open documents are saved first."))),
-        State::Installing(m) => (crate::localized_format!("{} 将在退出后安装", "{} installs when Quiet quits", m.version).into(), None),
-        State::Failed(e) => (tr("更新失败", "Update failed").into(), Some(e.clone().into())),
-    };
-    let control = match &state {
-        State::Checking | State::Downloading(_) | State::Installing(_) => None,
-        State::Available(_) => Some(button("update-download", tr("下载更新", "Download")).on_click(|_, _, cx| crate::update::download(cx))),
-        State::Ready(..) => Some(button("update-install", tr("重启以更新", "Restart to Update")).on_click(|_, _, cx| crate::update::install(cx))),
-        _ => Some(button("update-check", tr("检查更新", "Check Now")).on_click(|_, _, cx| crate::update::check(true, cx))),
-    };
-    row(title, detail, div().children(control))
-}
 
 /// The app icon resampled once to 176px, its size at 88pt on a 2x screen.
 /// GPUI samples images bilinearly without mipmaps, so a large file shrunk on the

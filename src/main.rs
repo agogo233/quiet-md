@@ -149,8 +149,8 @@ mod tree;
 mod entries;
 mod tree_writes;
 mod ui;
-mod update;
-mod usage;
+mod net;
+mod version;
 #[cfg(target_family = "wasm")]
 mod web;
 #[cfg(target_family = "wasm")]
@@ -253,9 +253,7 @@ fn start(existed: bool, scripted: bool, background: bool, opening: impl FnOnce()
     // The web build has no global shortcut to register; a scripted run takes ⌘⇧N but registers none.
     if !cfg!(target_family = "wasm") { quick_note::install(cx, !scripted); }
     app::set_menus(cx);
-    update::init(cx);
     cloud::init(cx);
-    usage::init(cx);
     devtools::before_windows();
     // Started at login (autostart, #486): no window, only the tray icon or the Dock, unless something
     // needs saying (the library couldn't be made) or there is nowhere else to find it (no tray).

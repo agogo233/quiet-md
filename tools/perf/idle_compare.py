@@ -28,7 +28,7 @@ The windows never show in the middle of the user's screens and never take focus:
 window states through a fifo (`QPERF_CMD`); winguard kills an app whose window strays. An app is
 injected only after an ad-hoc re-signing without the hardened runtime (launch/mkbundle.sh for
 Quiet; `codesign --force --deep --sign -` for a copy of another app). Quiet gets a temporary
-library (`QUIET_MD_HOME`), update checks and telemetry off. Other apps run with their own settings
+library (`QUIET_MD_HOME`). Other apps run with their own settings
 folders, which the caller deletes afterwards.
 """
 import argparse

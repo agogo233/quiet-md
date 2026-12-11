@@ -108,8 +108,6 @@ pub enum Act {
     Merge(String),
     /// A file in a top-level folder (key, path in it) shown in the file manager.
     Reveal(String, String),
-    /// Get the new version of Quiet.
-    Update,
     /// Sync with Quiet's service (its account).
     UseOfficial,
     /// Sync with a server of one's own: the one connected before, or connecting to or deploying one.
@@ -278,7 +276,7 @@ pub fn reason(f: &FolderSync, r: &Reason, quota: Option<u64>) -> (String, Vec<Fi
             tr("登录已过期。改动先保存在这台电脑上，重新登录后自动补传。", "Your sign-in has expired. Changes stay on this computer and upload once you sign in again.").to_string(),
             vec![fix(tr("重新登录", "Sign in again"), Act::SignIn, true)],
         ),
-        Reason::Upgrade => (tr("请更新 Quiet 以继续同步。", "Update Quiet to keep syncing.").to_string(), vec![fix(tr("更新", "Update"), Act::Update, true)]),
+        Reason::Upgrade => (tr("请更新 Quiet 以继续同步。", "Update Quiet to keep syncing.").to_string(), vec![]),
         Reason::FirstChoice => (
             tr("这个文件夹和云端的同名文件夹里都有文件。可以把两边合到一起，也可以把云端的下载到一个新文件夹。", "This folder and the one in the cloud with the same name both have files. Put them together, or download the cloud one into a new folder.").to_string(),
             vec![fix(tr("合到一起", "Put them together"), Act::Merge(key.clone()), true),
@@ -530,16 +528,6 @@ impl Workspace {
                     let p = dir.join(&path);
                     if crate::devtools::scripted() { eprintln!("devtools: reveal {}", p.display()) } else { cx.reveal_path(if p.exists() { &p } else { &dir }); }
                 }
-            }
-            Act::Update => {
-                use crate::update::State;
-                match crate::update::state(cx) {
-                    State::Ready(..) => crate::update::install(cx),
-                    State::Available(_) => crate::update::download(cx),
-                    State::Downloading(_) | State::Installing(_) | State::Checking => {}
-                    _ => crate::update::check(true, cx),
-                }
-                self.open_settings(crate::settings::Page::About, cx);
             }
         }
         cx.notify();

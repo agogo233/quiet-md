@@ -28,7 +28,7 @@ A dist binary of another tag: `git archive <tag> | tar -x -C <dir>`, then in it 
 
 ## Rules it keeps
 
-- **The user's library and settings are never touched.** Every run uses a copy of a template under `$TMPDIR` as `QUIET_MD_HOME`, which also keeps both versions' per-computer data in `$TMPDIR/quiet-md-local`. Logs go to the run's folder (`QUIET_MD_LOG_DIR`). Preferences in the copy turn off update checks (`auto_update: false`) and telemetry (`QUIET_NO_TELEMETRY`, `DO_NOT_TRACK`).
+- **The user's library and settings are never touched.** Every run uses a copy of a template under `$TMPDIR` as `QUIET_MD_HOME`, which also keeps both versions' per-computer data in `$TMPDIR/quiet-md-local`. Logs go to the run's folder (`QUIET_MD_LOG_DIR`).
 - **Test windows never show in the middle of the user's screens, and never take focus.**
   - With `QPERF_FRONT` (always set by `run.py`), the injected library pins every titled window's frame, whatever the app asks for (placing, restoring, centring), before it first shows.
   - By default (`--park sliver`) the window sits past the leftmost display's left edge with 24 pt showing, as devtools parks scripted windows.

@@ -189,7 +189,7 @@
 | 设置 › 同步 | 迁移旧版布局 | — | 只属于界面（要用户在应用里同意；CLI 打开旧布局时照样能读写） |
 | 设置 › 同步 | 登录、退出、设备列表、文件夹同步开关、立即同步、云端文件夹、版本历史、导出 | `quiet sync login\|logout\|devices\|status\|on\|off\|now\|list-remote\|clone\|history\|restore\|export` | 有 |
 | 设置 › 关于 | 导入最新的开始指南 | `quiet guide import` | 有 |
-| 设置 › 其他 | 语言、主题、字体、动画、快捷键、检查更新、匿名统计 | `quiet telemetry` 管 CLI 自己的统计 | 只属于界面 |
+| 设置 › 其他 | 语言、主题、字体、动画、快捷键 | — | 只属于界面 |
 | 文件操作撤销 | ⌘Z 撤销移动、删除 | `--dry-run`、`untrash`、`history`/`restore` | 只属于界面（撤销栈在窗口里） |
 | 数据表 | 行、字段、视图、筛选排序分组、统计、导入导出 | `quiet table …` | 有 |
 | 数据表 | 复制记录、拖动记录、复制字段 | `quiet table duplicate`、`quiet table move`、`quiet table field duplicate` | 有 |
@@ -311,30 +311,6 @@ CLI 能做应用里数据表的大部分事：读视图、按条件查、改字�
 | 看不出每个版本改了什么（评估发现） | `restore` 只能凭时间猜 | `history` 每个版本附「那次保存改了几行」（`then +3 -1`） | ✅ |
 | 指南误导（评估发现） | 指南说新建的文档要到脚本结束才生效，三个模型都以为同一脚本里不能往新画板上画，多跑了一次 | 改写说明，补上画板示例；示例优先用脚本文件，不用 heredoc | ✅ |
 
-## 用量统计
-
-用来回答：每天多少人在用 CLI、用了多少次、用哪些命令。数据进 stats.quiet.md 看板的 CLI 版块。
-
-**记什么：**
-- 每台电脑一个随机 id，加 quiet 版本和系统。
-- 每天的调用次数、失败次数、各命令名各几次。
-- 不记文档、标题、路径、参数，不存 IP。
-
-**怎么发：**
-- 每次运行只在本地计数（`<数据目录>/quiet-md/cli-usage.json`）。
-- 已经结束的日子，至多每小时一次，由后台的 `quiet __send-usage` 用系统 `curl` 发到 `POST telemetry.quiet.md/v1/cli`，不拖慢命令本身。
-- 服务端是 `services/stats` Worker：存进 `cli_reports`，每天 00:30 UTC 汇总成 `cli.*` 指标。
-
-**默认开启**（用户 2026-11-22 定的）：
-- 第一次运行时在 stderr 说明一次。
-- `quiet telemetry off` 关闭并忘掉 id，`quiet telemetry status` 查看本地记了什么。
-- 以下情况完全不计数：设置了 `DO_NOT_TRACK` 或 `QUIET_NO_TELEMETRY`；在 CI 里；应用「设置 › 网络与隐私」里关了「匿名使用统计」（没动过这个开关时跟随「自动检查更新」）。
-- 应用设置里这个开关旁写明发什么、不发什么，用户在应用里就能看到并关掉（CLI 多数由 Agent 调用，首次提示用户本人看不到）。
-- README 的隐私说明相应写明了这一点。
-
-**看板：**
-- 每日用户（含新用户）、每日调用（成功和失败堆叠）、近 7 天常用命令、昨日版本与系统分布。
-- 平台筛选按系统：macOS 不分芯片。
 
 ## 评估
 

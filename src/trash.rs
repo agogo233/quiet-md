@@ -76,8 +76,6 @@ pub(crate) fn page_header_with(ws: &Workspace, title: impl IntoElement, left: f3
                     .tip(crate::settings::tr("展开侧栏", "Show sidebar"), Some(crate::shortcuts::hint("workspace::ToggleSidebar", "⌘ + ⌥ + B")))
                     .on_click(cx.listener(|w, _, _, cx| w.set_sidebar(true, cx))),
             )
-            // the sidebar's update button (a downloaded update), by its button while it is hidden, as on a document's header
-            .children(if ios { None } else { crate::settings::update_pill(cx) }.map(|p| div().ml(px(crate::app::HEADER_ACTIONS_GAP)).flex().child(p)))
             .child(div().mx(px(12.)).child(crate::design::Separator::new().vertical().h(px(18.))))
         })
         .child(title)
@@ -470,7 +468,6 @@ impl Workspace {
             Confirm::RunFile(path) => self.run_file(&path, cx),
             Confirm::OpenApp { url, scheme, always } => self.allow_app_link(&url, &scheme, always, cx),
             Confirm::ClearHistory(..) => self.clear_history(cx),
-            Confirm::Rollback(v) => crate::update::rollback(v, cx),
             #[cfg(not(target_family = "wasm"))]
             Confirm::RestoreFolder => self.restore_folder(window, cx),
             #[cfg(target_family = "wasm")]
@@ -623,15 +620,6 @@ impl Workspace {
                     crate::settings::tr("文档本身和云同步的历史版本不变。", "Your documents and the cloud's history stay.")),
                 crate::settings::tr("清除", "Clear"),
                 true,
-            ),
-            Confirm::Rollback(v) => (
-                crate::localized_format!("回滚到 Quiet {}？", "Roll back to Quiet {}?", v),
-                format!("{} {} {}",
-                    crate::localized_format!("Quiet 会下载 {} 并重启进入这个版本，打开的文档会先保存。", "Quiet downloads {}, saves your open documents and restarts into it.", v),
-                    crate::settings::tr("文档、文件夹和设置都不会丢；这个版本之后才有的功能用不了，用它们记下的内容会留着。", "Your documents, folders and settings stay. Features added after it won't be there, but what you made with them stays."),
-                    crate::settings::tr("自动检查更新会关闭，免得马上又升回来；想再更新时，到「设置 › 关于」打开它。", "Automatic updates are turned off so it doesn't update straight back. To update again, turn them on in Settings › About.")),
-                crate::settings::tr("回滚并重启", "Roll back and restart"),
-                false,
             ),
             Confirm::RestoreFolder => (
                 crate::settings::tr("恢复到此版本？", "Restore this version?").to_string(),

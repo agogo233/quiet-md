@@ -5,7 +5,7 @@
 //! Xiaolai when a board has CJK text Excalifont lacks (or copies a picture of
 //! it), a document font when the reader picks it.
 //!
-//! Each file is fetched with `curl`, as updates are (`update::curl_command`:
+//! Each file is fetched with `curl`, as other downloads are (`net::curl_command`:
 //! HTTPS only, the system's proxy settings; on iOS, which can't run curl, the
 //! system's NSURLSession on the same terms: `url_session`), from
 //! `https://download.quiet.md/fonts/<name>`, a name that carries the file's
@@ -360,9 +360,9 @@ fn download(f: &File, url: &str, path: &Path, testing: bool) -> Result<Vec<u8>, 
 /// `url`'s bytes into the part file `part`, with curl.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn fetch(url: &str, part: &Path, testing: bool) -> Result<(), String> {
-    // curl gets no path: see update::fetch_package.
+    // curl gets no path (a Windows curl.exe reads its arguments in the ANSI code page).
     let out = std::fs::File::create(part).map_err(|e| e.to_string())?;
-    let o = crate::update::curl_command(testing).args(["--max-time", "1800", url]).stdin(std::process::Stdio::null())
+    let o = crate::net::curl_command(testing).args(["--max-time", "1800", url]).stdin(std::process::Stdio::null())
         .stdout(out).stderr(std::process::Stdio::piped()).output().map_err(|e| format!("curl: {e}"))?;
     if !o.status.success() { return Err(String::from_utf8_lossy(&o.stderr).trim().to_string()); }
     Ok(())

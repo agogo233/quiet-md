@@ -36,7 +36,7 @@ fn lead(text: &'static str) -> &'static str {
 pub fn startup(existed: bool) {
     let mut p = crate::settings::prefs();
     if p.seen_version == VERSION { return }
-    let upgraded = existed && (p.seen_version.is_empty() || crate::update::newer(VERSION, &p.seen_version));
+    let upgraded = existed && (p.seen_version.is_empty() || crate::version::newer(VERSION, &p.seen_version));
     PENDING.store(upgraded && notes().is_some(), Ordering::Relaxed);
     p.seen_version = VERSION.into();
     if let Err(e) = crate::settings::save(&p) { log::warn!("changelog: {e:#}"); }

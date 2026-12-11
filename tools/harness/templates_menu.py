@@ -15,7 +15,7 @@ here = Path(__file__).resolve().parent
 binary = Path(os.environ.get("FDL_BIN") or here.parent.parent / "target" / "release" / "quiet_md")
 quiet = binary.with_name("quiet")
 work = Path(tempfile.mkdtemp(prefix="quiet-templates-"))
-env = dict(os.environ, LANG="en_US.UTF-8", QUIET_TELEMETRY_FILE=str(work / "telemetry.json"))
+env = dict(os.environ, LANG="en_US.UTF-8")
 
 def q(lib, *args):
     subprocess.run([str(quiet), *args], env=dict(env, QUIET_MD_HOME=str(lib)), check=True, capture_output=True)
