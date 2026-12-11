@@ -323,7 +323,7 @@ impl Workspace {
         let journal = (!self.drawer(window)).then(|| {
             let date = crate::time::expand_date("YYYY-MM-DD", fdl_core::time::now());
             crate::ui::header_icon("section-journal", "ft-date")
-                .tip(crate::localized_format!("今日日志 · {}", "Today's Journal · {}", date), None)
+                .tip(&crate::localized_format!("今日日志 · {}", "Today's Journal · {}", date), None)
                 .on_click(cx.listener(|w, _, window, cx| w.open_journal(window, cx)))
         });
         // 所有待办: one tap for every note's unchecked tasks, whatever folder is open.
