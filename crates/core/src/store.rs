@@ -11174,8 +11174,11 @@ mod tests {
         assert_eq!(s.load(&made).unwrap().title.text, "2026-12-11 工作日报");
         // the same day opens the same page; a hand-made same-day page is found by prefix
         assert_eq!(s.journal_today(at(11) + 3600, true).unwrap(), made);
+        // a folder named after the date is not the day's page
+        let archive = s.create_folder("2026-12-12 归档", Some(&j)).unwrap();
         let hand = s.create_from_in(&doc("2026-12-12 随手记"), Some(&j)).unwrap();
         assert_eq!(s.journal_today(at(12), true).unwrap(), hand);
+        assert_ne!(hand, archive);
         let exact = s.create_from_in(&doc("2026-12-12 工作日报"), Some(&j)).unwrap();
         assert_eq!(s.journal_today(at(12), true).unwrap(), exact);
         // a 日报 template is used for a day with no page; its {{date}} fills

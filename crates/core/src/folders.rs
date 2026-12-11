@@ -119,14 +119,23 @@ impl Store {
         let (date, exact) = (crate::journal::today_date(now), crate::journal::today_title(now, zh));
         let Some(lf) = self.journal_folder(Some(crate::journal::folder_name(zh)))? else { anyhow::bail!("没有日志文件夹") };
         let name = |m: &Meta| m.folder.clone().unwrap_or_else(|| m.name.clone().unwrap_or_else(|| stem_of(base_name(&m.rel)).to_string()));
-        let mut found: Option<(String, u64)> = None;
+        // pages only — a folder named after the date is not the day's page; ties settle by
+        // (created, id) so the same click finds the same page however the index is ordered
+        let mut exact_found: Option<(String, u64)> = None;
+        let mut found: Option<(String, u64, u64)> = None;
         for (id, m) in &self.index {
-            if m.local() || m.parent.as_deref() != Some(lf.as_str()) { continue }
+            if m.local() || m.folder.is_some() || m.parent.as_deref() != Some(lf.as_str()) { continue }
             let n = name(m);
-            if n == exact { return Ok(id.clone()) }
-            if n.starts_with(&date) && found.as_ref().is_none_or(|(_, t)| m.modified > *t) { found = Some((id.clone(), m.modified)); }
+            if n == exact {
+                if exact_found.as_ref().is_none_or(|(eid, c)| (m.created, id.as_str()) < (*c, eid.as_str())) {
+                    exact_found = Some((id.clone(), m.created));
+                }
+            } else if n.starts_with(&date) && found.as_ref().is_none_or(|(fid, mt, ct)| (m.modified, m.created, id.as_str()) > (*mt, *ct, fid.as_str())) {
+                found = Some((id.clone(), m.modified, m.created));
+            }
         }
-        if let Some((id, _)) = found { return Ok(id) }
+        if let Some((id, _)) = exact_found { return Ok(id) }
+        if let Some((id, _, _)) = found { return Ok(id) }
         let tpl = self.templates().into_iter().find(|id| {
             let m = &self.index[id];
             m.folder.is_none() && crate::journal::is_template_name(&name(m))

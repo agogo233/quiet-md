@@ -8,7 +8,12 @@ pub const FOLDER_NAMES: &[&str] = &["日志", "日记", "日誌", "日記", "Jou
 
 pub fn is_folder_name(name: &str) -> bool {
     let n = name.trim();
-    FOLDER_NAMES.iter().any(|f| f.eq_ignore_ascii_case(n) || f.to_lowercase() == n.to_lowercase())
+    let known = |s: &str| FOLDER_NAMES.iter().any(|f| f.eq_ignore_ascii_case(s) || f.to_lowercase() == s.to_lowercase());
+    if known(n) { return true }
+    // a clash's number (`日志 2` / `Journal (2)`) keeps the folder ours, made once
+    let Some((base, tail)) = n.rsplit_once(' ') else { return false };
+    let tail = tail.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(tail);
+    !tail.starts_with('0') && tail.parse::<u32>().is_ok_and(|k| k >= 2) && known(base)
 }
 
 /// Whether a template is a daily-report template, by its name (case-insensitive).
@@ -38,6 +43,8 @@ mod tests {
     #[test]
     fn folders_are_known_by_name_in_any_language() {
         for n in ["日志", "日记", " journal ", "JOURNALS", "ジャーナル", "日誌"] { assert!(is_folder_name(n), "{n}"); }
+        // a clash's number keeps the folder ours
+        for n in ["日志 2", "Journal (3)", "日誌 (12)"] { assert!(is_folder_name(n), "{n}"); }
         assert!(!is_folder_name("Notes"));
     }
 
