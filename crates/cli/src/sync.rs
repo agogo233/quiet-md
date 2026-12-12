@@ -244,7 +244,6 @@ fn e2ee(home: &Home, a: &Args, out: &mut String) -> R<()> {
         fn confirm(&self, digits: &str) -> bool { ask(&format!("Both screens show {digits}? [y/N] ")).is_some_and(|s| s.eq_ignore_ascii_case("y")) }
     }
     let unlocked = || home.unlocked(&api).map_err(err)?.ok_or_else(|| fail("locked", "this device has no keys for end-to-end encryption").hint("`quiet sync e2ee setup` (the first device), `join` (pair with one that has them) or `recover`"));
-    let words_of = |rk: &RecoveryKey| rk.words(a.has("chinese")).join(" ");
     match a.pos.get(1).map(String::as_str).unwrap_or("status") {
         "status" => {
             let has = home.device_keys().is_some();
@@ -264,12 +263,13 @@ fn e2ee(home: &Home, a: &Args, out: &mut String) -> R<()> {
             if home.device_keys().is_some() { return Err(fail("exists", "this device has its keys already")) }
             let (u, rk) = acc::setup(&api, DeviceKeys::generate(&me.id), &me.name).map_err(|e| fail("e2ee", e.0).hint("another device set the keys up already? `quiet sync e2ee join` pairs with it"))?;
             home.keep_unlocked(u);
-            let w = words_of(&rk);
-            *out += &if json_out { format!("{}\n", json!({ "recovery_key": w })) } else { format!("End-to-end encryption is set up. Your recovery key (write it down; it is shown once, and without it and your devices nothing can be read again):\n\n{w}\n") };
+            let w = rk.code().expect("a new key is made from a code");
+            *out += &if json_out { format!("{}\n", json!({ "recovery_key": w })) } else { format!("End-to-end encryption is set up. Your recovery code (write it down; it is shown once, and without it and your devices nothing can be read again):\n\n{w}\n") };
             Ok(())
         }
         "recover" => {
-            let text = match a.get("words") { Some(w) => w.to_string(), None => ask("Recovery key: ").unwrap_or_default() };
+            // --words: the flag before codes, for a script still passing an old code's 24 words.
+            let text = match a.get("code").or(a.get("words")) { Some(w) => w.to_string(), None => ask("Recovery code: ").unwrap_or_default() };
             let rk = RecoveryKey::parse(&text).map_err(e2)?;
             let u = acc::recover(&api, &rk, DeviceKeys::generate(&me.id), &me.name).map_err(e2)?;
             home.keep_unlocked(u);
@@ -337,8 +337,8 @@ fn e2ee(home: &Home, a: &Args, out: &mut String) -> R<()> {
         }
         // A new recovery code (导出恢复码): the one before stops working.
         "recovery-code" => {
-            let w = home.new_recovery_words(&api, a.has("chinese")).map_err(err)?;
-            *out += &if json_out { format!("{}\n", json!({ "recovery_key": w })) } else { format!("Your new recovery key (write it down; it is shown once, and the one before no longer works):\n\n{w}\n") };
+            let w = home.new_recovery_code(&api).map_err(err)?;
+            *out += &if json_out { format!("{}\n", json!({ "recovery_key": w })) } else { format!("Your new recovery code (write it down; it is shown once, and the one before no longer works):\n\n{w}\n") };
             Ok(())
         }
         // A synced folder's cloud copy encrypted, its history with it; the service lets go of the plaintext.
@@ -514,8 +514,32 @@ pub fn sync(a: &Args, out: &mut String) -> R<()> {
             let t = top(arg(1, "a folder")?)?;
             let run = run(&home)?;
             let api = api(&home);
-            let link = local::turn_on(&home, &api, &t.key, &t.path, &name_of(&t.path), a.get("join")).map_err(|e| noting(&home, e))?;
-            if !json_out { *out += &format!("{} syncs with the cloud now\n", name_of(&t.path)); }
+            // --merge: put together with the --join library, a copy of the folder kept first; from another library too
+            let link = match (a.get("join"), a.has("merge")) {
+                (Some(lib), true) => {
+                    let mut libs = api.libraries().map_err(|e| noting(&home, e))?;
+                    home.open_names(&api, &mut libs, &mut Default::default());
+                    let id = libs.iter().find(|l| l.id == lib || l.name == lib).map(|l| l.id.clone()).ok_or_else(|| fail("not_found", format!("no cloud folder {lib}")).hint("`quiet sync list-remote` lists them"))?;
+                    let (link, shot) = local::merge_into(&home, &api, &t.key, &t.path, &name_of(&t.path), &id).map_err(|e| noting(&home, e))?;
+                    if !json_out { *out += &format!("{} put together with the cloud folder {id}; a copy of it as it was is at {}\n", name_of(&t.path), shot.display()); }
+                    link
+                }
+                (_, true) => return Err(fail("usage", "--merge needs --join LIBRARY")),
+                (join, false) => {
+                    let had = home.load().link(&t.key).is_some();
+                    let link = local::turn_on(&home, &api, &t.key, &t.path, &name_of(&t.path), join).map_err(|e| noting(&home, e))?;
+                    if !json_out { *out += &format!("{} syncs with the cloud now\n", name_of(&t.path)); }
+                    // a namesake left apart: how to put the two together
+                    if !had && join.is_none() && !link.merge && !json_out && let Ok(mut libs) = api.libraries() {
+                        home.open_names(&api, &mut libs, &mut Default::default());
+                        let name = name_of(&t.path);
+                        if let Some(o) = libs.iter().find(|l| l.id != link.library && l.name == name && !home.load().folders.iter().any(|f| f.library == l.id)) {
+                            *out += &format!("the cloud has another {name} ({}); this one went up apart. To put the two together: quiet sync on {name} --join {} --merge\n", o.id, o.id);
+                        }
+                    }
+                    link
+                }
+            };
             let state = sync_one(&run, &link, out)?;
             if json_out { *out += &format!("{}\n", json!({ "folder": t.key, "library": link.library, "state": state })); }
             Ok(())
@@ -852,7 +876,7 @@ fn doc(home: &Home, spec: &str) -> R<(Link, String)> {
 fn clone(run: &Run, lib: &Library, dest: &Path, entries: Vec<TopFolderEntry>) -> Result<String, Error> {
     local::empty_dest(dest)?;
     let temp = format!("clone-{}", uuid::Uuid::new_v4().simple());
-    let link = Link { key: temp.clone(), path: dest.to_path_buf(), library: lib.id.clone(), merge: false, paused: false };
+    let link = Link { key: temp.clone(), path: dest.to_path_buf(), library: lib.id.clone(), merge: false, paused: false, apart: false };
     let first = local::sync_folder(run, &link, &|| false, &|_, d, t, _| if t > 0 { eprintln!("downloading {d}/{t}") });
     if let Err(e) = first { let _ = std::fs::remove_dir_all(run.home.state_dir(&temp)); return Err(e) }
     let mut tops = TopFolders::open_with(entries, false, crate::session::open_top);

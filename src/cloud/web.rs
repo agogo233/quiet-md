@@ -146,6 +146,8 @@ pub(crate) async fn read_kept(url: &str) -> Result<Vec<u8>, String> { opfs_read(
 /// moved before it was shown): asked again a few times before it counts as missing. One the
 /// worker has sent meanwhile stays as sent.
 fn fetch_lazy(path: PathBuf, url: String) {
+    // a guide's picture: put in when assets-late.bin comes (`guide_pictures`)
+    if url.starts_with(LATE) { return }
     wasm_bindgen_futures::spawn_local(async move {
         let mut r = opfs_read(&url).await;
         for wait in [150, 400, 1000, 2500] {
@@ -388,13 +390,37 @@ pub fn seed_guides(chinese: bool) -> anyhow::Result<()> {
     for n in [false, true].map(fdl_core::guides::folder_name) { let r = Path::new(LOCAL_ROOT).join(n); if r.fs_exists() && !guides_mark(n).fs_exists() { let _ = vfs::remove_dir_all(&r); } }
     if guides_mark(name).fs_exists() { return Ok(()) }
     crate::guides::initialize(&root, chinese)?;
+    // Their pictures come after the first frame (assets-late.bin): meanwhile each is a lazy file of
+    // the size it will have, so a guide lays out as it will be and shows them loading.
+    let mut waiting = false;
+    for (rel, size) in crate::assets::guide_pictures() {
+        let p = root.join(rel);
+        if !p.fs_exists() { if let Some(d) = p.parent() { let _ = vfs::create_dir_all(d); } vfs::add_lazy_sized(&p, format!("{LATE}{rel}"), *size); waiting = true }
+    }
     // The worker keeps them in order: the mark, after every file, says the copy is whole.
     send_edits();
-    vfs::write(guides_mark(name), b"")?;
-    send_edits();
+    if waiting { wasm_bindgen_futures::spawn_local(guide_pictures(root, name)) } else { vfs::write(guides_mark(name), b"")?; send_edits(); }
     let opened = PAGE.with(|p| p.borrow().shown_opened());
     list_folders(&opened);
     Ok(())
+}
+
+/// The url of a guide's picture not here yet: it comes in assets-late.bin (`guide_pictures`), not
+/// from the worker, which is sent it once it is here.
+const LATE: &str = "late:";
+
+/// The guides' pictures, put in as they come in assets-late.bin, then the mark that says the copy is
+/// whole. Gone meanwhile (signed in): nothing.
+async fn guide_pictures(root: PathBuf, name: &'static str) {
+    if !crate::web::late_ready().await { return }
+    if !root.fs_exists() { return }
+    for p in vfs::lazy_under(&root) {
+        let Some(rel) = vfs::lazy_url(&p).and_then(|u| u.strip_prefix(LATE).map(str::to_string)) else { continue };
+        if let Some(b) = fdl_core::guides::picture(&rel) { let _ = vfs::write(&p, b); }
+    }
+    PAGE.with(|p| p.borrow_mut().arrived = true);
+    send_edits();
+    if root.fs_exists() && vfs::write(guides_mark(name), b"").is_ok() { send_edits() }
 }
 
 thread_local! { static EDITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
@@ -587,6 +613,8 @@ fn send_edits() {
             // A picture copied or moved before it was shown: the worker takes it from where it
             // has it, and from then on it is read from here. Already here: nothing to send.
             else if let Some(url) = vfs::lazy_url(&path) {
+                // a guide's picture still to come: sent once it is here
+                if url.starts_with(LATE) { continue }
                 let here = path.to_string_lossy().into_owned();
                 if url == here { continue }
                 set(&o, "from", &url.as_str().into());
@@ -1294,6 +1322,6 @@ pub fn e2ee(act: super::E2eeAct, _cx: &mut App) {
         _ => {}
     }
 }
-pub fn new_recovery_words(_chinese: bool, _cx: &mut App) -> Task<Result<String, String>> { Task::ready(Err(String::new())) }
+pub fn new_recovery_code(_cx: &mut App) -> Task<Result<String, String>> { Task::ready(Err(String::new())) }
 pub fn failed(_m: String, _cx: &mut App) {}
 pub fn set_recovery_password(_password: Option<String>, _cx: &mut App) -> Task<Result<(), String>> { Task::ready(Err(String::new())) }

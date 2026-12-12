@@ -318,12 +318,28 @@ pub enum SectionPlace {
 }
 
 pub fn word_at(s: &str, offset: usize) -> Range<usize> {
-    for (i, w) in s.split_word_bound_indices() {
-        if offset >= i && offset < i + w.len() {
-            return i..i + w.len();
+    let Some(r) = s.split_word_bound_indices().find(|(i, w)| offset >= *i && offset < i + w.len()).map(|(i, w)| i..i + w.len()) else { return offset..offset };
+    // Chinese and Japanese run on without spaces, and UAX #29 makes each ideograph a word: ICU's
+    // dictionary segmenter finds the words in the run round it, as the systems' own text does
+    // (CFStringTokenizer, BreakIterator). Not on the web, which would carry its dictionaries.
+    #[cfg(not(target_arch = "wasm32"))]
+    if s[r.clone()].chars().next().is_some_and(cjk) {
+        let start = s[..r.start].char_indices().rev().take_while(|(_, c)| cjk(*c)).last().map_or(r.start, |(i, _)| i);
+        let end = s[r.end..].char_indices().find(|(_, c)| !cjk(*c)).map_or(s.len(), |(i, _)| r.end + i);
+        let at = offset - start;
+        let mut prev = 0;
+        for b in icu_segmenter::WordSegmenter::new_dictionary(Default::default()).segment_str(&s[start..end]) {
+            if b > at { return start + prev..start + b }
+            prev = b;
         }
     }
-    offset..offset
+    r
+}
+
+/// Han, kana: the scripts written without spaces between words.
+#[cfg(not(target_arch = "wasm32"))]
+fn cjk(c: char) -> bool {
+    matches!(c, '\u{3040}'..='\u{30FF}' | '\u{31F0}'..='\u{31FF}' | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{FF66}'..='\u{FF9F}' | '\u{20000}'..='\u{3134F}')
 }
 
 // ------------------------------------------------------------------ core
@@ -618,6 +634,12 @@ impl Core {
         let p = self.path(id)?;
         let pp = parent_path(&p)?;
         block_at(&self.doc.blocks, pp)
+    }
+
+    /// A picture in a row of pictures (`crate::picture::picture_row`): it fills its column.
+    pub fn in_picture_row(&self, id: BlockId) -> bool {
+        self.parent_of(id).filter(|c| matches!(c.kind, BlockKind::Column { .. }))
+            .and_then(|c| self.parent_of(c.id)).is_some_and(crate::picture::picture_row)
     }
 
     pub fn is_in_table(&self, id: BlockId) -> bool {
@@ -4176,12 +4198,25 @@ impl Core {
     /// own kind.
     pub fn paste_markdown(&mut self, s: &str) {
         let s = s.replace("\r\n", "\n").replace('\r', "\n");
+        // copied out of a terminal (an agent's answer, a coloured log): the Markdown it was drawn from
+        let s = crate::paste::terminal_text(&s).unwrap_or(s);
         let id = self.sel.head.block;
         if id == TITLE || self.is_code(id) {
             return self.paste_text(&s);
         }
         let empty_target = self.sel.is_collapsed() && self.block_sel.is_none() && self.len_of(id) == 0;
         if !empty_target {
+            // Lines of Markdown with structure in them (an AI's answer copied with its 复制 button)
+            // keep it wherever they go, split around the caret as HTML's blocks are; a line or
+            // lines of words take only inline rules (`# 1` typed into a sentence stays words).
+            let lines = s.lines().filter(|l| !l.trim().is_empty()).count();
+            if lines > 1 {
+                let off = crate::paste::Off { quote: self.parent_kind_is(id, |k| matches!(k, BlockKind::Quote)), code_divider: self.parent_kind_is(id, |k| matches!(k, BlockKind::Callout { .. })), ..Default::default() };
+                let blocks = crate::paste::markdown_to_blocks(&s, off);
+                if blocks.iter().any(|b| !matches!(b.kind, BlockKind::Text) || !b.children.is_empty()) {
+                    return self.paste_blocks(blocks);
+                }
+            }
             return self.paste_blocks(crate::paste::markdown_inline_lines(&s));
         }
         let kind = self.kind_of(id).cloned();
@@ -4477,6 +4512,21 @@ mod tests {
 
     fn xml(c: &Core) -> String {
         crate::docxml::serialize(&c.doc)
+    }
+
+    #[test]
+    fn word_at_finds_chinese_and_japanese_words() {
+        let w = |s: &str, at: &str| { let r = word_at(s, s.find(at).unwrap()); s[r].to_string() };
+        assert_eq!(w("这是一段普通文字", "普"), "普通");
+        assert_eq!(w("这是一段普通文字", "字"), "文字");
+        assert_eq!(w("段落 hello world 这是一段普通文字", "hello"), "hello");
+        assert_eq!(w("中文和English混排", "Eng"), "English");
+        assert_eq!(w("中文和English混排", "中"), "中文");
+        assert_eq!(w("我们今天去图书馆", "今"), "今天");
+        assert_eq!(w("安卓里面文本选取确实有较大问题", "选"), "选取");
+        assert_eq!(w("选区跟着滚动", "滚"), "滚动");
+        assert_eq!(w("日本語を勉強します", "勉"), "勉強");
+        assert_eq!(w("文字。下一句", "。"), "。");
     }
 
     fn id(c: &Core, n: usize) -> BlockId {
@@ -5657,11 +5707,21 @@ mod tests {
         c.sel = Selection::caret(Pos::new(id(&c, 1), 0));
         c.paste_markdown("# H\n- a\n**b**");
         assert_eq!(xml(&c), "<title>T</title>\n<h1>H</h1>\n<ul>\n  <li>a</li>\n</ul>\n<p><b>b</b></p>\n");
-        // A non-empty one only inline rules, one paragraph per line.
+        // A non-empty one: a line takes only inline rules; lines of words a paragraph each, blank
+        // lines between them only setting them apart.
         let mut c = doc("<title>T</title><p>xy</p>");
         c.sel = Selection::caret(Pos::new(id(&c, 1), 1));
-        c.paste_markdown("# H\n**b**");
-        assert_eq!(xml(&c), "<title>T</title>\n<p>x# H</p>\n<p><b>b</b>y</p>\n");
+        c.paste_markdown("# H");
+        assert_eq!(xml(&c), "<title>T</title>\n<p>x# Hy</p>\n");
+        let mut c = doc("<title>T</title><p>xy</p>");
+        c.sel = Selection::caret(Pos::new(id(&c, 1), 1));
+        c.paste_markdown("a\n\n\n**b**");
+        assert_eq!(xml(&c), "<title>T</title>\n<p>xa</p>\n<p><b>b</b>y</p>\n");
+        // Lines with structure keep it, split around the caret (an AI's answer from its 复制 button).
+        let mut c = doc("<title>T</title><p>xy</p>");
+        c.sel = Selection::caret(Pos::new(id(&c, 1), 1));
+        c.paste_markdown("# H\n\n**b**");
+        assert_eq!(xml(&c), "<title>T</title>\n<p>x</p>\n<h1>H</h1>\n<p><b>b</b>y</p>\n");
         // The title takes the first line; the rest starts the body.
         let mut c = doc("<title>T</title><p>body</p>");
         c.sel = Selection::caret(Pos::new(TITLE, 1));

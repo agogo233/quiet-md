@@ -550,7 +550,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// 设置 › 网络与隐私 › 网络代理: the proxy sync, signing in, update checks, 飞书 and downloads go through; empty follows the system's
+    /// 设置 › 网络与隐私 › 网络代理: the proxy sync, signing in, 飞书 and downloads go through; empty follows the system's
     /// (its PAC script too). Saved as typed once it reads as an address; red until then.
     pub(crate) fn proxy_group(&self, cx: &mut Context<Self>) -> Div {
         let f = self.sync_proxy_field.read(cx);

@@ -74,11 +74,11 @@ pub enum Act {
     Mirror(String),
     /// End-to-end encryption: 允许, the digits, a QR code, the reminder (设置 › 同步 › 端到端加密).
     E2ee(super::E2eeAct),
-    /// 导出恢复码: the recovery words in a dialog, to copy.
+    /// 导出恢复码: the recovery code in a dialog, to copy.
     Recovery,
     /// 扫码加入 (phones): the camera, then the code joins (`crate::cloud::scan_pair`).
     ScanPair,
-    /// 用恢复码找回…: its dialog, the words to type.
+    /// 用恢复码找回…: its dialog, the code to type.
     RecoverWords,
     /// 恢复密码: its dialog, to turn it on or change it.
     SetPassword,
@@ -525,7 +525,8 @@ impl Workspace {
             Act::Fold(which) => Cloud::set_view(cx, |v| match which { page::Fold::Elsewhere => v.elsewhere = !v.elsewhere, page::Fold::Deleted => v.deleted = !v.deleted }),
             Act::Reveal(key, path) => {
                 if let Some((_, dir)) = self.store.top_keys_dirs().into_iter().find(|(k, _)| *k == key) {
-                    let p = dir.join(&path);
+                    // a library key's / are the platform's separators (Windows' shell takes no /)
+                    let p = path.split('/').fold(dir.clone(), |p, c| p.join(c));
                     if crate::devtools::scripted() { eprintln!("devtools: reveal {}", p.display()) } else { cx.reveal_path(if p.exists() { &p } else { &dir }); }
                 }
             }

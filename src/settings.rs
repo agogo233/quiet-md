@@ -425,6 +425,13 @@ static THEMES_DIR: std::sync::Mutex<std::path::PathBuf> = std::sync::Mutex::new(
 fn apply(p: Preferences) {
     FEISHU.store(p.feishu, Ordering::Relaxed);
     LANG.store(p.lang() as u8, Ordering::Relaxed);
+    // On the web a language's strings are a file of their own, here before the window opens and
+    // before Settings switches (`pick_lang`); should one come up otherwise, it draws again once it's here.
+    #[cfg(target_family = "wasm")]
+    if !crate::l10n::ready(p.lang()) {
+        let l = p.lang();
+        wasm_bindgen_futures::spawn_local(async move { if crate::l10n::load(l).await && lang() == l { apply(prefs()); crate::web_parts::refresh(); } });
+    }
     // The Home Screen's long-press items, in this language (`home_shortcuts`; nothing off a phone).
     crate::home_shortcuts::install();
     crate::model::set_untitled(translate(crate::model::UNTITLED, p.lang()));
@@ -1324,7 +1331,7 @@ impl Workspace {
                 cx.notify();
             }))
             .child({ let h = crate::design::scroll::handle("theme-menu-list"); crate::design::scroll::make_room(div().id("theme-menu-list").w(px(220.)).max_h(px(302.)).overflow_y_scroll().track_scroll(&h).py(px(menu::PAD)).flex().flex_col(), "theme-menu-list", menu::PAD).children(rows).child(crate::design::scroll::bar("theme-menu-list", &h, crate::design::geo().menu_r)) });
-        Some(deferred({ let (pos, corner) = crate::design::hang(b, crate::design::Align::End, None); anchored().anchor(corner).position(pos) }.snap_to_window_with_margin(px(8.)).child(menu)).with_priority(2).into_any_element())
+        Some(deferred({ let (pos, corner) = crate::design::hang(b, crate::design::Align::End, None); anchored().anchor(corner).position(pos) }.snap_to_window_with_margin(crate::design::menu::margin()).child(menu)).with_priority(2).into_any_element())
     }
 
     /// A choice as a dropdown button, like 界面语言's: the picked label, a menu of the rest.
@@ -1372,7 +1379,7 @@ impl Workspace {
                 cx.notify();
             }))
             .children(rows);
-        { let (pos, corner) = crate::design::hang(b, crate::design::Align::End, None); Some(deferred(anchored().anchor(corner).position(pos).snap_to_window_with_margin(px(8.)).child(menu.fit(crate::design::room(pos, corner)))).with_priority(2).into_any_element()) }
+        { let (pos, corner) = crate::design::hang(b, crate::design::Align::End, None); Some(deferred(anchored().anchor(corner).position(pos).snap_to_window_with_margin(crate::design::menu::margin()).child(menu.fit(crate::design::room(pos, corner)))).with_priority(2).into_any_element()) }
     }
 
     fn pick_pref(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -1537,7 +1544,7 @@ impl Workspace {
                 .child(div().relative().pb(px(menu::PAD)).child(list)
                     // its bottom end clear of the popover's corner, which is the menu's padding below it
                     .when(n > 0, |d| d.child(crate::design::scroll::bar_corners("font-list", &bar_handle, 0., (crate::design::geo().menu_r - menu::PAD).max(0.))))));
-        Some(deferred({ let (pos, corner) = crate::design::hang(b, crate::design::Align::End, None); anchored().anchor(corner).position(pos) }.snap_to_window_with_margin(px(8.)).child(popup)).with_priority(2).into_any_element())
+        Some(deferred({ let (pos, corner) = crate::design::hang(b, crate::design::Align::End, None); anchored().anchor(corner).position(pos) }.snap_to_window_with_margin(crate::design::menu::margin()).child(popup)).with_priority(2).into_any_element())
     }
 
     /// A row picked (its key): saved, and kept in 最近使用.
@@ -1660,7 +1667,7 @@ impl Workspace {
             let g = SharedString::from(format!("lang-opt-{}", l.code()));
             MenuItem::new(g).label(l.name()).selected(l == focused).checked(l == current)
                 .on_hover(cx.listener(move |w, hovered: &bool, _, cx| if *hovered && w.lang_menu != Some(l) { w.lang_menu = Some(l); cx.notify(); }))
-                .on_click(cx.listener(move |w, _, _, cx| { w.lang_menu = None; w.set_pref(|p| p.set_lang(l), cx) }))
+                .on_click(cx.listener(move |w, _, _, cx| w.pick_lang(l, cx)))
         });
         if phone(window) {
             let rows = rows.into_iter().map(|r| r.into_any_element()).collect();
@@ -1675,7 +1682,7 @@ impl Workspace {
                 cx.notify();
             }))
             .children(rows);
-        { let (pos, corner) = crate::design::hang(b, crate::design::Align::End, None); Some(deferred(anchored().anchor(corner).position(pos).snap_to_window_with_margin(px(8.)).child(menu.fit(crate::design::room(pos, corner)))).with_priority(2).into_any_element()) }
+        { let (pos, corner) = crate::design::hang(b, crate::design::Align::End, None); Some(deferred(anchored().anchor(corner).position(pos).snap_to_window_with_margin(crate::design::menu::margin()).child(menu.fit(crate::design::room(pos, corner)))).with_priority(2).into_any_element()) }
     }
 
     /// Keys while the language dropdown is open; true when used.
@@ -1685,7 +1692,7 @@ impl Workspace {
             "escape" => self.lang_menu = None,
             "up" => self.lang_menu = Some(Lang::ALL[at.saturating_sub(1)]),
             "down" => self.lang_menu = Some(Lang::ALL[(at + 1).min(Lang::ALL.len() - 1)]),
-            "enter" | "space" => { self.lang_menu = None; self.set_pref(|p| p.set_lang(Lang::ALL[at]), cx); return true }
+            "enter" | "space" => { self.pick_lang(Lang::ALL[at], cx); return true }
             _ => return false,
         }
         cx.notify();
@@ -1723,6 +1730,15 @@ impl Workspace {
             cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
             let _ = this.update(cx, |w, cx| if DOC_SIZE_GEN.with(|g| g.get()) == turn { w.set_pref(|p| p.doc_size = pref, cx) });
         }).detach();
+    }
+
+    /// 设置 › 语言: on the web the language's strings come first (`l10n::load`), so the window
+    /// switches once, straight to it, rather than to English meanwhile; the menu closes at once.
+    fn pick_lang(&mut self, l: Lang, cx: &mut Context<Self>) {
+        self.lang_menu = None;
+        if crate::l10n::ready(l) { return self.set_pref(|p| p.set_lang(l), cx) }
+        cx.notify();
+        cx.spawn(async move |w, cx| { if crate::l10n::load(l).await { let _ = w.update(cx, |w, cx| w.set_pref(|p| p.set_lang(l), cx)); } }).detach();
     }
 
     pub(crate) fn set_pref(&mut self, f: impl FnOnce(&mut Preferences), cx: &mut Context<Self>) {
@@ -1838,6 +1854,13 @@ impl Workspace {
     /// With the sidebar hidden: 展开侧栏 where the document page's waits by the traffic lights,
     /// alone, as there.
     pub(crate) fn header_navigation(&self, cx: &mut Context<Self>) -> AnyElement {
+        // A phone's 回收站 opened from 设置's list: 返回 to it, as 设置's own pages have.
+        if crate::design::touch() && self.view == View::Trash && self.trash_from_settings {
+            return div().flex().items_center().ml(px(sb::TOUCH_BUTTON_X - theme::traffic_lights_w()))
+                .child(Button::ghost("trash-back").icon("arrow-left").no_drag().tip(tr("返回", "Back"), None)
+                    .on_click(cx.listener(|w, _, _, cx| w.close_settings(cx))))
+                .into_any_element();
+        }
         let open = self.sidebar_open;
         // Touch: the button's glyph on the drawer's icon column, as on the document's bar.
         div().flex().items_center().ml(px(if crate::design::touch() { sb::TOUCH_BUTTON_X - theme::traffic_lights_w() } else { 4. })).gap(px(crate::app::HEADER_ACTIONS_GAP))
@@ -1901,7 +1924,9 @@ impl Workspace {
         };
         let mut main = vec![item(Some(Page::General), cx), item(Some(Page::Appearance), cx), item(Some(Page::Editing), cx)];
         // iOS: the account (space, sign out) has its page here too, besides the sidebar's account row.
-        if crate::cloud::sync_first() { main.push(item(Some(Page::Sync), cx)); }
+        // A phone's browser: 同步 is where it signs in (src/sidebar.rs), and 网络与隐私 is the web's too.
+        if crate::cloud::sync_first() || crate::cloud::web_client() { main.push(item(Some(Page::Sync), cx)); }
+        if crate::cloud::web_client() { main.push(item(Some(Page::Privacy), cx)); }
         let more = vec![item(None, cx), item(Some(Page::Changelog), cx), item(Some(Page::About), cx)];
         div().flex_1().min_w_0().h_full().flex().flex_col().bg(Theme::bg_body()).text_color(Theme::text()).font_family(theme::ui_family())
             .child(div().h(px(crate::app::HEADER_H)).flex_none().flex().items_center().title_bar()
@@ -1953,12 +1978,13 @@ impl Workspace {
                 .child(div().w_full().flex().flex_col().items_center().px(px(if phone { 16. } else { 32. })).pb(px(64.))
                     .child(div().w_full().max_w(px(COLUMN_W)).flex().flex_col().gap(px(28.))
                         .child(div().flex().items_center().gap(px(16.))
-                            // one of 同步's own pages: 返回 to its home, then its title
+                            // one of 同步's own pages: 返回 to its home, then its title (a phone's header ← does that
+                            // already, `close_settings`: one arrow, not two)
                             .child(div().flex_1().min_w_0().flex().items_center().gap(px(4.))
-                                .when_some(sync_sub, |d, _| d.child(div().ml(px(-6.)).child(crate::design::Button::ghost("sync-back").icon("arrow-left").tip(tr("返回", "Back"), Some("Esc"))
+                                .when_some(sync_sub.filter(|_| !phone), |d, _| d.child(div().ml(px(-6.)).child(crate::design::Button::ghost("sync-back").icon("arrow-left").tip(tr("返回", "Back"), Some("Esc"))
                                     .relative().child(self.folder_page.track("sync-back"))
                                     .on_click(cx.listener(|w, _, window, cx| w.cloud_act(crate::cloud::ui::Act::Go(None), window, cx))))))
-                                .child(div().flex_1().min_w_0().px(px(if sync_sub.is_some() { 0. } else { 4. })).text_size(px(22.)).line_height(px(28.)).font_weight(FontWeight::SEMIBOLD).child(title)))
+                                .child(div().flex_1().min_w_0().px(px(if sync_sub.is_some() && !phone { 0. } else { 4. })).text_size(px(22.)).line_height(px(28.)).font_weight(FontWeight::SEMIBOLD).child(title)))
                             .when(page == Page::Shortcuts, |d| d.child(self.shortcut_actions(cx))))
                         .child(body))))
             .into_any_element()
@@ -2031,7 +2057,7 @@ impl Workspace {
             .child(group("group-privacy", None, [
                 Some(row(tr("自动下载网络图片", "Download web images"), desc(tr("关闭后不联网，网络图片显示为占位，点击单独加载。", "When off the app stays offline; web images show a placeholder you can click to load.")),
                     switch("pref-remote", p.remote_images).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.remote_images = !p.remote_images, cx)))).into_any_element()),
-                Some(row(tr("允许联网", "Allow networking"), desc(tr("关闭后应用完全不联网：同步、字体和网络图片下载、更新检查都停用。", "When off the app makes no network requests: sync, font and web-image downloads and update checks are disabled.")),
+                Some(row(tr("允许联网", "Allow networking"), desc(tr("关闭后应用完全不联网：同步、字体和网络图片下载都停用。", "When off the app makes no network requests: sync, font and web-image downloads are disabled.")),
                     switch("pref-network", p.network_allowed).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.network_allowed = !p.network_allowed, cx)))).into_any_element()),
             ].into_iter().flatten().collect()))
             // 网络代理: every request Quiet makes on its own goes through it (moved here from 同步, 2026-12-08)

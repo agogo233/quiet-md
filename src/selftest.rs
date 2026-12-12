@@ -38,8 +38,8 @@ fn phase() -> Option<u8> {
     *PHASE.get_or_init(|| std::env::var(PHASE_ENV).ok().and_then(|p| p.parse().ok()).filter(|p| (1..=2).contains(p)))
 }
 
-/// A self-test launch: like a scripted run, other apps, dialogs, the
-/// global shortcut and the real updater stay out of it.
+/// A self-test launch: like a scripted run, other apps, dialogs and the
+/// global shortcut stay out of it.
 pub fn active() -> bool { phase().is_some() }
 
 #[derive(Serialize, Deserialize, Clone)]

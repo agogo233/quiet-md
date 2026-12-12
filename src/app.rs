@@ -294,6 +294,7 @@ pub fn bind_keys(cx: &mut App) {
 /// (重试 / 放弃修改) and quits afterwards. Call it outside any window update
 /// (`cx.defer`): a window on the update stack cannot be asked to save.
 pub fn quit(cx: &mut App) {
+    crate::devtools::mark("quit");
     let ready = cx
         .windows()
         .into_iter()
@@ -507,8 +508,6 @@ pub struct Workspace {
     pub create_nav: crate::folders::CreateNav,
     /// The account row's menu (web client, iOS), open: the row's bounds when it was pressed (`hang` places the menu).
     pub account_menu: Option<Bounds<Pixels>>,
-    /// The sidebar header's 排序 menu, open: the button's bounds when it was pressed (`hang` places the menu).
-    pub sort_menu: Option<Bounds<Pixels>>,
     /// A breadcrumb's "…" open: the crumbs it folds, where its menu hangs.
     pub crumb_menu: Option<(Vec<crate::folders::Crumb>, Point<Pixels>, Anchor)>,
     pub folder_drag: crate::sidebar_drag::SidebarDrag,
@@ -739,7 +738,9 @@ impl Workspace {
             // else the nearest thing around it, else the window's own keys (`sidebar_keys`).
             cx.on_focus_lost(window, |this, window, cx| if !crate::design::focus::restore(window, cx) {
                 let f = window.focus_lost_restore_target(cx).unwrap_or_else(|| this.focus.clone());
-                window.focus(&f, cx);
+                // (the image viewer closed over a note read without the keyboard: not the note)
+                let quiet = this.editor.as_ref().is_some_and(|e| e.read(cx).focus == f && e.read(cx).quiet_blur());
+                window.focus(if quiet { &this.focus } else { &f }, cx);
             }),
             // The system switched between light and dark (or the app's own look changed).
             cx.observe_window_appearance(window, |this, _, cx| if crate::settings::sync_dark(cx) { crate::settings::refresh_all(this, cx); }),
@@ -881,7 +882,6 @@ impl Workspace {
             create_menu: None,
             create_nav: Default::default(),
             account_menu: None,
-            sort_menu: None,
             crumb_menu: None,
             folder_drag: Default::default(),
             tree_writes: Default::default(),
@@ -2701,7 +2701,7 @@ impl Render for Workspace {
         let assets_page = self.render_assets_page(window, cx);
         let email_login = self.render_email_login(window, cx);
         let e2ee_recover = self.render_e2ee_recover(window, cx);
-        let history = self.render_history(cx);
+        let history = self.render_history(window, cx);
         // The mouse's back / forward side buttons (and on a Mac the system's swipe between pages,
         // which GPUI reports as the same buttons): the same 后退 / 前进 as the 前往 menu and ⌘[ / ⌘].
         // A window listener rather than a mouse handler on the root, whose `is_hovered` a child over

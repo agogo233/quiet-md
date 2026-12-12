@@ -30,6 +30,7 @@ mod devtools;
 mod devtools {
     pub static RENDER_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     pub fn scripted() -> bool { crate::selftest::active() }
+    pub fn mark(_: &str) {}
     pub fn start(_: &mut gpui::Window, _: &mut gpui::App) {}
     pub fn opened(_: &mut gpui::Window, _: &mut gpui::App) {}
     pub fn parked(options: gpui::WindowOptions, _: &gpui::App) -> gpui::WindowOptions { options }
@@ -155,6 +156,8 @@ mod version;
 #[cfg(target_family = "wasm")]
 mod web;
 #[cfg(target_family = "wasm")]
+mod web_parts;
+#[cfg(target_family = "wasm")]
 mod web_state;
 #[cfg(target_family = "wasm")]
 mod web_panel;
@@ -255,6 +258,8 @@ fn start(existed: bool, scripted: bool, background: bool, opening: impl FnOnce()
     if !cfg!(target_family = "wasm") { quick_note::install(cx, !scripted); }
     app::set_menus(cx);
     cloud::init(cx);
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    if !scripted { agent_connect::prefetch_panel_web(); }
     devtools::before_windows();
     // Started at login (autostart, #486): no window, only the tray icon or the Dock, unless something
     // needs saying (the library couldn't be made) or there is nowhere else to find it (no tray).
@@ -427,6 +432,7 @@ fn main() {
     gpui_android::run_with(app, launch);
     #[cfg(not(target_os = "android"))]
     app.run(launch);
+    devtools::mark("ran");
 }
 
 /// This system's GPUI application.
