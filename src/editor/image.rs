@@ -890,7 +890,7 @@ impl ImageUi {
             }
             // 设置 › 网络与隐私: with downloads off, only an image the user
             // retried is fetched.
-            if !crate::settings::prefs().remote_images && !self.retried.contains_key(src) {
+            if (!crate::settings::prefs().remote_images || !crate::net::network_allowed()) && !self.retried.contains_key(src) {
                 return Src::Blocked;
             }
             self.remote.borrow_mut().entry(src.to_string()).or_insert(Remote::Queued);
@@ -2808,7 +2808,7 @@ impl Editor {
     /// to) and adopts any already cached. With 网络图片 turned off they stay
     /// links; a failed download too.
     pub(super) fn adopt_pasted(&mut self, urls: Vec<String>, cx: &mut Context<Self>) {
-        if urls.is_empty() || !crate::settings::prefs().remote_images { return }
+        if urls.is_empty() || !crate::settings::prefs().remote_images || !crate::net::network_allowed() { return }
         {
             let mut pasted = PASTED.lock().unwrap_or_else(|e| e.into_inner());
             for url in urls {
@@ -2903,6 +2903,7 @@ const MAX_DOWNLOADS: usize = 4;
 const BROWSER_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
 fn download(url: &str, dest: &Path, referer: Option<&str>) -> bool {
+    if !crate::net::network_allowed() { return false }
     let Some(dir) = dest.parent() else { return false };
     let Some(assets) = dir.parent() else { return false };
     if !assets.fs_symlink_metadata().is_ok_and(|m| m.is_dir())

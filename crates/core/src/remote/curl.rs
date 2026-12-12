@@ -4,7 +4,7 @@
 //! through a temporary file only this user can read, and so do the headers
 //! that come back.
 
-use super::{Error, Http, Request, Response, Result};
+use super::{allowed, Error, Http, Request, Response, Result};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -27,6 +27,7 @@ impl Default for CurlHttp {
 
 impl Http for CurlHttp {
     fn send(&self, req: Request) -> Result<Response> {
+        if !allowed() { return Err(Error::Offline("networking is off".into())) }
         let dir = self.temp.clone().unwrap_or_else(crate::vfs::temp_dir);
         let id = uuid::Uuid::new_v4();
         let (body, head) = (dir.join(format!("quiet-curl-{id}.body")), dir.join(format!("quiet-curl-{id}.head")));

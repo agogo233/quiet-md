@@ -321,6 +321,7 @@ fn cli_args() -> Option<Vec<String>> {
 
 #[cfg(not(target_family = "wasm"))]
 fn main() {
+    if crate::net::forced_off() { fdl_core::remote::set_allowed(false) }
     #[cfg(any(target_os = "macos", windows))]
     if let Some(args) = cli_args() { quiet_cli::main(args) }
     // `--self-test`: runs the built-in release checks in launches of its own.

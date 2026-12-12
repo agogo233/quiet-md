@@ -194,6 +194,7 @@ fn take(body: &[u8], cursor: Option<u64>) {
 }
 
 async fn get(route: &str, q: &[(&str, &str)]) -> Result<web_sys::Response, String> {
+    if !fdl_core::remote::allowed() { return Err("networking is off".into()) }
     let u = url(route, q);
     let window = web_sys::window().ok_or("no window")?;
     let resp: web_sys::Response = JsFuture::from(window.fetch_with_str(&u)).await.map_err(|e| format!("{route}: {e:?}"))?.dyn_into().map_err(|_| "not a response")?;

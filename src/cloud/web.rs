@@ -208,6 +208,10 @@ fn post_transfer(t: &str, f: impl FnOnce(&Object), transfer: &Array) {
     BRIDGE.with(|b| if let Some(b) = b.borrow().as_ref() { let _ = b.worker.post_message_with_transfer(&o, transfer); });
 }
 
+/// The page's network switch, sent to the worker: its WASM has its own gate, and its `ahead`
+/// and `live` requests are plain JS. `web/boot.js` sends the saved value before it starts.
+pub fn set_network_allowed(on: bool) { post("allowed", |o| set(o, "on", &on.into())) }
+
 fn status_text(text: &str) {
     if let Some(el) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("status")) { el.set_text_content(Some(text)); }
 }
@@ -248,6 +252,7 @@ pub async fn boot() -> Result<Booted, String> {
     BRIDGE.with(|b| *b.borrow_mut() = Some(Bridge { worker, _on: on, inbox: RefCell::new(rx) }));
     if early.is_none() {
         let library = web_sys::window().and_then(|w| w.location().search().ok()).and_then(|q| web_sys::UrlSearchParams::new_with_str(&q).ok()).and_then(|p| p.get("library"));
+        post("allowed", |o| set(o, "on", &fdl_core::remote::allowed().into()));
         post("hello", |o| set(o, "library", &library.map(JsValue::from).unwrap_or(JsValue::NULL)));
     }
     loop {
@@ -766,6 +771,7 @@ async fn end_session() {
     let Some(w) = web_sys::window() else { return };
     let _ = Reflect::set(&w, &"quietNoPictures".into(), &true.into());
     if let Ok(Some(s)) = w.local_storage() { let _ = s.clear(); }
+    if !fdl_core::remote::allowed() { return }
     let init = web_sys::RequestInit::new();
     init.set_method("POST");
     if let Ok(h) = web_sys::Headers::new() { let _ = h.set("Quiet-Cleared", "1"); init.set_headers(&h); }
@@ -792,6 +798,7 @@ fn own() -> bool { PAGE.with(|p| p.borrow().server.is_some()) }
 /// The service's `/v1` from the page (the worker's engine has its own, synchronous): the session
 /// cookie goes along; to a server of one's own, across origins with the token. The body of a 2xx, or why not.
 async fn call(method: &str, path: &str, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    if !fdl_core::remote::allowed() { return Err("networking is off".into()) }
     use wasm_bindgen_futures::JsFuture;
     let w = web_sys::window().ok_or("no window")?;
     let init = web_sys::RequestInit::new();

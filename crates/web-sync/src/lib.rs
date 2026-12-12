@@ -32,6 +32,11 @@ mod bind {
 
     fn set(o: &Object, k: &str, v: &JsValue) { let _ = Reflect::set(o, &k.into(), v); }
 
+    /// The worker runs its own WASM instance, so its `remote::ALLOWED` starts on even when the
+    /// page turned networking off. The page sends its switch here at boot and whenever it changes.
+    #[wasm_bindgen]
+    pub fn set_allowed(on: bool) { fdl_core::remote::set_allowed(on) }
+
     /// A file as the page (or OPFS) takes it: `{path, ver, bytes}`, `bytes` null when it is gone,
     /// `dir` for a folder; `lazy` (the page, with the files kept in OPFS): a picture the page
     /// reads from OPFS itself when it shows it, without bytes here.

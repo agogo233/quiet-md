@@ -1059,6 +1059,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("启动时打开", "Khi khởi động, mở"),
     ("上次文档", "Tài liệu mở lần trước"),
     ("自动下载网络图片", "Tự động tải ảnh trên web"),
+    ("允许联网", "Cho phép kết nối mạng"),
+    ("关闭后应用完全不联网：同步、字体和网络图片下载、更新检查都停用。", "Khi tắt, ứng dụng không gửi bất kỳ yêu cầu mạng nào: đồng bộ, tải phông chữ và hình ảnh web, kiểm tra cập nhật đều bị dừng."),
     ("关闭后不联网，网络图片显示为占位，点击单独加载。", "Khi tắt, ứng dụng không kết nối mạng; ảnh trên web hiện dưới dạng khung giữ chỗ, nhấp vào để tải riêng."),
     ("自动检查更新", "Tự động kiểm tra cập nhật"),
     ("只读取一份版本信息，不发送任何数据；新版本由你决定何时下载安装。", "Chỉ đọc một tệp thông tin phiên bản, không gửi bất kỳ dữ liệu nào; bạn quyết định khi nào tải và cài phiên bản mới."),

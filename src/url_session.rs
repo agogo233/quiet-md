@@ -12,6 +12,7 @@ use std::time::Duration;
 /// Fetches `url` into `to` (replaced), calling `received` with the bytes so far
 /// every 250 ms while it arrives. Blocks: not for the main thread.
 pub fn download(url: &str, to: &Path, testing: bool, received: impl Fn(u64)) -> Result<(), String> {
+    if !fdl_core::remote::allowed() { return Err("networking is off".into()) }
     if !(url.starts_with("https://") || testing && url.starts_with("http://")) { return Err(format!("{url}: not https")); }
     objc2::rc::autoreleasepool(|_| {
         let ns_url = NSURL::URLWithString(&NSString::from_str(url)).ok_or_else(|| format!("{url}: not a URL"))?;
@@ -76,6 +77,7 @@ impl fdl_core::remote::Http for NsHttp {
     fn send(&self, req: fdl_core::remote::Request) -> fdl_core::remote::Result<fdl_core::remote::Response> {
         use fdl_core::remote::{Error, Response};
         use objc2_foundation::{NSData, NSMutableURLRequest};
+        if !fdl_core::remote::allowed() { return Err(Error::Offline("networking is off".into())) }
         let t = web_time::Instant::now();
         let (method, path) = (req.method.clone(), req.url.split('?').next().unwrap_or("").to_string());
         let r = objc2::rc::autoreleasepool(|_| {

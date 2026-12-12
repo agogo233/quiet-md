@@ -232,7 +232,7 @@ pub fn want(id: &str, mode: Mode) {
     if !go { return; }
     use gpui::AppContext as _;
     let id = id.to_string();
-    let fetch = mode != Mode::Cache;
+    let fetch = mode != Mode::Cache && crate::net::network_allowed();
     app.spawn(async move |cx| {
         let task = { let id = id.clone(); cx.background_spawn(async move { obtain(&id, fetch) }) };
         let got = task.await;

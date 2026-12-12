@@ -127,6 +127,8 @@ pub struct Preferences {
     pub language: String,
     /// Fetch `http(s)` images referenced by documents.
     pub remote_images: bool,
+    /// 允许联网: the master switch for every request Quiet makes on its own.
+    pub network_allowed: bool,
     /// Older builds' 快速新建笔记 switch. Read once: off clears that shortcut's key instead
     /// (`shortcuts::init`), and it is written back on; a cleared key is off now.
     pub quick_hotkey: bool,
@@ -339,7 +341,7 @@ fn system_lang() -> Lang {
 impl Default for Preferences {
     fn default() -> Self {
         let lang = system_lang();
-        Preferences { theme: String::new(), feishu: true, english: lang != Lang::Zh, language: lang.code().into(), remote_images: true, quick_hotkey: true, appearance: String::new(), seen_version: String::new(), close_to_tray: true, tray_hinted: false, motion: String::new(), new_default: String::new(), last_new: String::new(), search_engine: String::new(), start_folder: false, browser: String::new(), opaque_window: false, emoji_style: String::new(), hide_outline: false, outline_right: false, profile_name: String::new(), profile_avatar: String::new(), comment_pane: String::new(), sidebar_closed: false, ui_font: String::new(), ui_family: String::new(), doc_family: String::new(), code_family: String::new(), doc_size: String::new(), line_height: String::new(), para_gap: String::new(), title_size: String::new(), page_width: String::new(), migrate_later: 0, find_regex: false, backspace_to_title: true, cjk_spacing: false, font_favorites: vec![], recent_doc_fonts: vec![], recent_ui_fonts: vec![], recent_code_fonts: vec![], quick_note_folder: String::new(), quick_note_path: String::new(), quick_note_name: String::new(), quick_note_drop_empty: false, sync_proxy: String::new(), typewriter: false, paragraph_focus: false, insert_menu: String::new(), link_schemes: vec![], vim: false, vim_ime: true, spell_check: true, grammar_check: false, spell_lang: String::new(), doc_info: false, image_width: String::new(), image_align: String::new(), custom_colors: vec![], board_top_picks: Default::default(), board: Default::default() }
+        Preferences { theme: String::new(), feishu: true, english: lang != Lang::Zh, language: lang.code().into(), remote_images: true, network_allowed: true, quick_hotkey: true, appearance: String::new(), seen_version: String::new(), close_to_tray: true, tray_hinted: false, motion: String::new(), new_default: String::new(), last_new: String::new(), search_engine: String::new(), start_folder: false, browser: String::new(), opaque_window: false, emoji_style: String::new(), hide_outline: false, outline_right: false, profile_name: String::new(), profile_avatar: String::new(), comment_pane: String::new(), sidebar_closed: false, ui_font: String::new(), ui_family: String::new(), doc_family: String::new(), code_family: String::new(), doc_size: String::new(), line_height: String::new(), para_gap: String::new(), title_size: String::new(), page_width: String::new(), migrate_later: 0, find_regex: false, backspace_to_title: true, cjk_spacing: false, font_favorites: vec![], recent_doc_fonts: vec![], recent_ui_fonts: vec![], recent_code_fonts: vec![], quick_note_folder: String::new(), quick_note_path: String::new(), quick_note_name: String::new(), quick_note_drop_empty: false, sync_proxy: String::new(), typewriter: false, paragraph_focus: false, insert_menu: String::new(), link_schemes: vec![], vim: false, vim_ime: true, spell_check: true, grammar_check: false, spell_lang: String::new(), doc_info: false, image_width: String::new(), image_align: String::new(), custom_colors: vec![], board_top_picks: Default::default(), board: Default::default() }
     }
 }
 
@@ -366,6 +368,10 @@ pub(crate) fn show_lang(lang: Lang) {
     apply(p);
 }
 
+/// The effective network switch: the preference, unless `QUIET_NO_NETWORK` forces it off.
+/// Called when preferences load or change, and on the web before anything fetches.
+pub fn apply_network_gate() { fdl_core::remote::set_allowed(prefs().network_allowed && !crate::net::forced_off()) }
+
 /// The preferences: this computer's (应用级), the document theme, font and
 /// 正文字号 the top-level folder in front's own (W21: they go with its folder).
 pub fn load() {
@@ -382,7 +388,9 @@ pub fn load() {
     // the preferences a `QUIET_MD_HOME` holds; one that needs another language says so.
     #[cfg(test)]
     p.set_lang(Lang::En);
+    let allowed = p.network_allowed && !crate::net::forced_off();
     apply(p);
+    fdl_core::remote::set_allowed(allowed);
 }
 
 /// The top-level folder whose look is in use: the one in front, when a top-level folder is open.
@@ -486,6 +494,8 @@ pub fn font_changed(cx: &mut App) {
     let pending = { let mut p = PENDING_DOC.lock().unwrap(); if p.as_deref() == Some(c.id.as_str()) { p.take() } else { None } };
     let uses = prefs().doc_family.eq_ignore_ascii_case(&e.family);
     let ws = cx.active_window().or_else(|| cx.windows().first().copied()).and_then(|w| w.downcast::<Workspace>());
+    // With networking off no fetch can happen: drop a pending pick without a retry loop or a toast.
+    if !c.ok && c.error.is_none() && !crate::net::network_allowed() { return; }
     // Picked from a cache that turned out damaged: download it after all.
     if !c.ok && c.error.is_none() && pending.is_some() {
         *PENDING_DOC.lock().unwrap() = pending;
@@ -1725,6 +1735,12 @@ impl Workspace {
         }
         if p.appearance != old.appearance { apply_appearance(&p.appearance); }
         if p.close_to_tray != old.close_to_tray { crate::tray::sync(); }
+        if p.network_allowed != old.network_allowed {
+            let on = p.network_allowed && !crate::net::forced_off();
+            fdl_core::remote::set_allowed(on);
+            #[cfg(target_family = "wasm")]
+            crate::cloud::web::set_network_allowed(on);
+        }
         if p.doc_family != old.doc_family { crate::fonts::probe(&p.doc_family, cx); }
         if p.ui_family != old.ui_family { crate::fonts::probe(&p.ui_family, cx); }
         if p.code_family != old.code_family { crate::fonts::probe(&p.code_family, cx); }
@@ -2015,6 +2031,8 @@ impl Workspace {
             .child(group("group-privacy", None, [
                 Some(row(tr("自动下载网络图片", "Download web images"), desc(tr("关闭后不联网，网络图片显示为占位，点击单独加载。", "When off the app stays offline; web images show a placeholder you can click to load.")),
                     switch("pref-remote", p.remote_images).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.remote_images = !p.remote_images, cx)))).into_any_element()),
+                Some(row(tr("允许联网", "Allow networking"), desc(tr("关闭后应用完全不联网：同步、字体和网络图片下载、更新检查都停用。", "When off the app makes no network requests: sync, font and web-image downloads and update checks are disabled.")),
+                    switch("pref-network", p.network_allowed).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.network_allowed = !p.network_allowed, cx)))).into_any_element()),
             ].into_iter().flatten().collect()))
             // 网络代理: every request Quiet makes on its own goes through it (moved here from 同步, 2026-12-08)
             .when(!cfg!(target_family = "wasm") && !cfg!(target_os = "ios"), |d| d.child(self.proxy_group(cx)))

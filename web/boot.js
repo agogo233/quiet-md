@@ -14,12 +14,22 @@ const status = (t) => { document.getElementById("status").textContent = t; };
 if (!("Worker" in window) || !navigator.storage?.getDirectory) status("This browser can't run Quiet. Please use a recent Chrome, Edge, Firefox or Safari.");
 else start();
 
+/** The saved network switch, in the settings folder this browser keeps in localStorage. */
+function savedNetworkAllowed() {
+  try {
+    const files = JSON.parse(localStorage.getItem("quiet.settings") || "{}");
+    return JSON.parse(files["preferences.json"] || "{}").network_allowed !== false;
+  } catch { return true; }
+}
+
 function start() {
   // The editor downloads; meanwhile the sync worker reads this browser's copies and asks who is
   // signed in. src/cloud/web.rs takes the worker over and hears what it said in the meantime.
   const worker = new Worker(A["sync-worker.js"], { type: "module" });
   const early = [];
   worker.onmessage = (e) => early.push(e.data);
+  // The worker has its own WASM: tell it the switch before `hello` starts it syncing.
+  worker.postMessage({ t: "allowed", on: savedNetworkAllowed() });
   worker.postMessage({ t: "hello", library: new URLSearchParams(location.search).get("library") });
   window.quietSync = { worker, early };
   keepPictures();

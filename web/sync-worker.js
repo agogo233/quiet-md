@@ -30,8 +30,13 @@
 //
 // web/build-cloud.sh renames the files by content: the two names below are rewritten with them.
 
-import init, { QuietSync, seed, seed_backed, seed_dir, evict, keychain_seed } from "./quiet_sync.js";
+import init, { QuietSync, seed, seed_backed, seed_dir, evict, keychain_seed, set_allowed } from "./quiet_sync.js";
 import { fetchAll } from "./ahead.js";
+
+// The page's network switch. This worker has its own WASM instance, so the page sends its choice
+// here (before `hello`); `ahead` and `live` are plain JS and have to honour it too.
+let allowed = true;
+let wasmReady = false;
 
 /**
  * A first download's next batches are fetched ahead, AHEAD requests side by side and up to AHEAD_BYTES
@@ -205,6 +210,7 @@ function status(extra = {}) {
 
 async function handle(m) {
   switch (m.t) {
+    case "allowed": allowed = !!m.on; if (wasmReady) set_allowed(allowed); return;
     case "hello": return start(m.library);
     case "edits": {
       w.apply(m.files);
@@ -357,6 +363,8 @@ async function request(m) {
 
 async function start(requested) {
   await init({ module_or_path: new URL("./quiet_sync_bg.wasm", import.meta.url) });
+  wasmReady = true;
+  set_allowed(allowed);
   let n = 0;
   try {
     const root = await navigator.storage.getDirectory();
@@ -397,7 +405,7 @@ async function start(requested) {
   // Each library's first sync a step at a time, the smallest first (enqueue sorts them).
   for (const o of JSON.parse(w.opened())) { live(o.id, lib(o.id)); enqueue(o.id); }
   later(checkKeys);
-  setInterval(() => later(async () => { for (const id of libs.keys()) await sync(id, false); }), FULL);
+  setInterval(() => later(async () => { if (!allowed) return; for (const id of libs.keys()) await sync(id, false); }), FULL);
 }
 
 /** The page gets every file (pictures as `lazy`: it reads those from OPFS) and opens its window; `early`: before asking who is signed in. */
@@ -504,6 +512,7 @@ async function sync(id, edit, quiet = false) {
  * fetches what it doesn't find, as before; a library that has synced has nothing to fetch ahead.
  */
 async function ahead(id) {
+  if (!allowed) return;
   let plan;
   try { plan = JSON.parse(w.ahead(id, AHEAD_BYTES)); } catch { return; }
   if (!plan.groups?.length) return;
@@ -540,6 +549,7 @@ function unqueue(id) { const i = queue.indexOf(id); if (i >= 0) queue.splice(i, 
 // takes the token as a subprotocol, a browser's WebSocket having no headers of its own).
 
 function live(id, s) {
+  if (!allowed) return;
   // Signed out (a feed closed with 4401 comes back to this): nothing to come back to.
   if (s.ws || !libs.has(id) || signedOut) return;
   const url = `${w.base.replace(/^http/, "ws")}/v1/libraries/${id}/live?protocol=${w.protocol}&device=${encodeURIComponent(`${w.device_id}-${TAB}`)}`;

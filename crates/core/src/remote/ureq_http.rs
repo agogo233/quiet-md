@@ -3,7 +3,7 @@
 //! as [`CurlHttp`](super::CurlHttp) does, costs a second apiece far away.
 
 use super::proxy::{self, Route, Source};
-use super::{Error, Http, PAUSED, Request, Response, Result};
+use super::{allowed, Error, Http, PAUSED, Request, Response, Result};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -122,6 +122,7 @@ impl Http for UreqHttp {
 
 impl UreqHttp {
     fn send_maybe(&self, req: Request, sent: &dyn Fn(u64), stop: Option<&AtomicBool>) -> Result<Response> {
+        if !allowed() { return Err(Error::Offline("networking is off".into())) }
         let (method, path) = (req.method.clone(), req.url.split_once("://").and_then(|(_, r)| r.find('/').map(|i| r[i..].to_string())).unwrap_or_default());
         let host = req.url.split_once("://").map_or("", |(_, r)| r.split(['/', '?']).next().unwrap_or(r)).to_string();
         let t = web_time::Instant::now();

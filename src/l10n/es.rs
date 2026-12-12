@@ -578,6 +578,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("点击链接时用哪个浏览器打开；网页搜索也用它。", "Navegador con el que se abren los enlaces; «Búsqueda web» también lo usa."),
     ("界面语言", "Idioma de la interfaz"),
     ("自动下载网络图片", "Descargar imágenes web"),
+    ("允许联网", "Permitir conexión a red"),
+    ("关闭后应用完全不联网：同步、字体和网络图片下载、更新检查都停用。", "Cuando está desactivada, la aplicación no realiza ninguna solicitud de red: se desactivan la sincronización, la descarga de fuentes e imágenes web y la búsqueda de actualizaciones."),
     ("关闭后不联网，网络图片显示为占位，点击单独加载。", "Desactivado, la app no se conecta a internet: las imágenes web aparecen como marcador y se cargan una a una al hacer clic."),
     ("自动检查更新", "Buscar actualizaciones automáticamente"),
     ("只读取一份版本信息，不发送任何数据；新版本由你决定何时下载安装。", "Solo lee un archivo de versión y no envía ningún dato; tú decides cuándo descargar e instalar."),

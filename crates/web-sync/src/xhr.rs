@@ -17,6 +17,7 @@ fn js(e: wasm_bindgen::JsValue) -> String { e.as_string().or_else(|| e.dyn_ref::
 
 impl Http for Xhr {
     fn send(&self, req: Request) -> Result<Response> {
+        if !fdl_core::remote::allowed() { return Err(Error::Offline("networking is off".into())) }
         let x = XmlHttpRequest::new().map_err(|e| Error::Other(js(e)))?;
         x.open_with_async(&req.method, &req.url, false).map_err(|e| Error::Other(js(e)))?;
         x.set_response_type(XmlHttpRequestResponseType::Arraybuffer);

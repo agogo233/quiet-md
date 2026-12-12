@@ -3,7 +3,7 @@
 //! device moved the head. Blocking, read with a short timeout so the thread
 //! holding it can check whether to stop; the runtime reconnects and polls.
 
-use super::super::{Error, Result};
+use super::super::{allowed, Error, Result};
 use super::api::{self, Live};
 #[cfg(not(target_os = "ios"))]
 use super::super::proxy;
@@ -23,6 +23,7 @@ fn offline(e: impl std::fmt::Display) -> Error { Error::Offline(e.to_string()) }
 
 /// Connects to the feed of `library`; `app` is the `Quiet-App` header.
 pub fn connect(base: &str, token: &str, app: &str, library: &str) -> Result<Feed> {
+    if !allowed() { return Err(Error::Offline("networking is off".into())) }
     let (scheme, rest) = base.split_once("://").ok_or_else(|| Error::Other(format!("bad service address {base}")))?;
     let tls = scheme == "https";
     let hostport = rest.split('/').next().unwrap_or(rest);

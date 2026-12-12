@@ -593,6 +593,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("打开链接", "Bağlantıları aç"),
     ("点击链接时用哪个浏览器打开；网页搜索也用它。", "Bağlantıları açmak için kullanılan tarayıcı. “Web'de Ara” da bunu kullanır."),
     ("自动下载网络图片", "Web görsellerini otomatik indir"),
+    ("允许联网", "Ağ erişimine izin ver"),
+    ("关闭后应用完全不联网：同步、字体和网络图片下载、更新检查都停用。", "Kapatıldığında uygulama hiçbir ağ isteği göndermez: eşitleme, yazı tipi ve web görseli indirmeleri ile güncelleme denetimi durdurulur."),
     ("关闭后不联网，网络图片显示为占位，点击单独加载。", "Kapalıyken uygulama çevrimdışı kalır: web görselleri yer tutucu olarak görünür ve tıklanarak yüklenir."),
     ("自动检查更新", "Güncellemeleri otomatik denetle"),
     ("只读取一份版本信息，不发送任何数据；新版本由你决定何时下载安装。", "Yalnızca sürüm dosyasını okur ve hiçbir veri göndermez. Ne zaman indirip kuracağınıza siz karar verirsiniz."),

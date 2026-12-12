@@ -225,6 +225,7 @@ fn noproxy_host(e: &str) -> Option<String> {
 /// The script at `url` (`http(s)://`, usually the proxy client's own server on this
 /// machine, or `file://`), fetched directly; None when it can't be had in a few seconds.
 fn fetch_pac(url: &str) -> Option<String> {
+    if !super::allowed() { return None }
     if let Some(path) = url.strip_prefix("file://") {
         // file:///C:/x.pac and file:///Users/x.pac
         let path = path.strip_prefix('/').filter(|p| p.as_bytes().get(1) == Some(&b':')).unwrap_or(path);

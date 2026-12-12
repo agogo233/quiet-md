@@ -6,6 +6,17 @@
 
 use std::process::{Command, Stdio};
 
+/// Whether `QUIET_NO_NETWORK` forces every request off (CLI and automation; it beats the preference).
+pub(crate) fn forced_off() -> bool {
+    #[cfg(target_family = "wasm")]
+    return false;
+    #[cfg(not(target_family = "wasm"))]
+    std::env::var_os("QUIET_NO_NETWORK").is_some()
+}
+
+/// The effective master switch, as the font and picture downloads see it.
+pub(crate) fn network_allowed() -> bool { fdl_core::remote::allowed() }
+
 /// `curl` as every download runs it (fonts too: `font_downloads`): HTTPS only,
 /// redirects too, unless `testing` (a test server may be plain http); the proxy
 /// from the environment, as curl reads it, else the one Settings › Network &

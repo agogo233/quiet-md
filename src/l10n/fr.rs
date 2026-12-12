@@ -598,6 +598,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("打开链接", "Ouvrir les liens"),
     ("点击链接时用哪个浏览器打开；网页搜索也用它。", "Navigateur utilisé pour ouvrir les liens. « Rechercher sur le web » l’utilise aussi."),
     ("自动下载网络图片", "Télécharger les images web"),
+    ("允许联网", "Autoriser la mise en réseau"),
+    ("关闭后应用完全不联网：同步、字体和网络图片下载、更新检查都停用。", "Lorsque désactivée, l'application n'effectue aucune requête réseau : synchronisation, téléchargement des polices et des images web, et recherche de mises à jour sont désactivés."),
     ("关闭后不联网，网络图片显示为占位，点击单独加载。", "Désactivé, l’app reste hors ligne : les images web s’affichent en espace réservé, à charger d’un clic."),
     ("自动检查更新", "Rechercher les mises à jour automatiquement"),
     ("只读取一份版本信息，不发送任何数据；新版本由你决定何时下载安装。", "Lit seulement un fichier de version et n’envoie aucune donnée. Vous décidez quand télécharger et installer."),

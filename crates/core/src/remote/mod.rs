@@ -12,6 +12,8 @@
 //!   object format, the API's types, [`cloud::QuietCloud`] and an in-memory
 //!   server, [`cloud::FakeCloud`].
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 pub mod cloud;
 #[cfg(not(any(target_family = "wasm", target_os = "ios")))]
 mod curl;
@@ -82,6 +84,14 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// The master switch for every request Quiet makes on its own (Settings › Network & Privacy,
+/// or `QUIET_NO_NETWORK`). On by default: until it is turned off nothing changes. Every
+/// [`Http`] implementation and every direct download checks [`allowed`] before it goes out.
+static ALLOWED: AtomicBool = AtomicBool::new(true);
+
+pub fn set_allowed(on: bool) { ALLOWED.store(on, Ordering::SeqCst) }
+pub fn allowed() -> bool { ALLOWED.load(Ordering::SeqCst) }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Request {

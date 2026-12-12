@@ -28,6 +28,7 @@ fn asset_url(name: &str) -> String {
 }
 
 async fn fetch(url: &str) -> Result<Vec<u8>, String> {
+    if !fdl_core::remote::allowed() { return Err("networking is off".into()) }
     let window = web_sys::window().ok_or("no window")?;
     let resp: web_sys::Response = JsFuture::from(window.fetch_with_str(url)).await
         .map_err(|e| format!("{url}: {e:?}"))?.dyn_into().map_err(|_| format!("{url}: not a response"))?;
@@ -224,11 +225,14 @@ pub fn main() {
 fn cloud_main() {
     // 偏好设置 and the window as this browser last had them, before anything reads them.
     crate::web_state::restore();
+    crate::settings::apply_network_gate();
     wasm_bindgen_futures::spawn_local(async {
         // Under way meanwhile: a first visit opens on the guides, which are in it.
         let late = late_assets();
         wasm_bindgen_futures::spawn_local({ let late = late.clone(); async move { let _ = late.await; } });
         let (booted, fonts) = futures::join!(crate::cloud::web::boot(), futures::future::join_all(FONTS.iter().map(|f| fetch_font(f))));
+        // boot.js told the worker the saved value before it started; confirm the one prefs now say.
+        crate::cloud::web::set_network_allowed(fdl_core::remote::allowed());
         let (empty, signed_in) = match booted {
             Ok(b) => (b.folders == 0, b.signed_in),
             Err(e) => { skeleton_off(); status(&e); log::error!("{e}"); return }
