@@ -620,6 +620,11 @@ fn node(n: &Handle, ctx: &Ctx, out: &mut Vec<Block>, para: &mut RichText) {
                     flush(para, ctx, out);
                     out.push(code(n, None));
                 }
+                // a picture with its caption (Notion's, Medium's, our own copy): the caption is the picture's
+                "figure" if let Some(b) = figure(n) => {
+                    flush(para, ctx, out);
+                    out.push(b);
+                }
                 "div" | "section" | "figure" if let Some((pre, lang)) = code_box(n) => {
                     flush(para, ctx, out);
                     out.push(code(&pre, lang));
@@ -998,7 +1003,7 @@ fn code(pre: &Handle, label: Option<String>) -> Block {
     let text = text[..text.len() - text.trim_start_matches(['\n', ' ', '\t']).len()].rfind('\n').map_or(text, |i| &text[i + 1..]).to_string();
     let lang = code_lang(pre).or_else(|| inner.as_ref().and_then(code_lang)).or(label);
     let lang = lang.map_or(crate::lang::from_token(""), |l| crate::lang::resolve(&l).to_string());
-    Block::new(BlockKind::Code { lang, caption: None, wrap: false, show_code: false, raw: false }, RichText::plain(text))
+    Block::new(BlockKind::code(lang), RichText::plain(text))
 }
 
 /// Language from `language-x` / `lang-x` / `highlight-source-x` classes or a
@@ -1077,6 +1082,25 @@ pub fn html_to_blocks_in(html: &str, dir: Option<&std::path::Path>) -> Vec<Block
     let out = html_to_blocks(html);
     PAGE_DIR.with(|d| *d.borrow_mut() = None);
     out
+}
+
+/// `<figure>` of one picture and a `<figcaption>`, nothing else in it: that picture captioned.
+fn figure(n: &Handle) -> Option<Block> {
+    let (img, cap) = (find(n, "img")?, find(n, "figcaption")?);
+    let mut all = String::new();
+    raw_text(n, &mut all);
+    let mut text = String::new();
+    raw_text(&cap, &mut text);
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let one = n.children.borrow().iter().map(|c| count(c, "img")).sum::<usize>() == 1;
+    if !one || text.is_empty() || all.split_whitespace().collect::<Vec<_>>().join(" ") != text { return None }
+    let mut b = image(&img)?;
+    if let BlockKind::Image { caption, .. } = &mut b.kind { *caption = Some(text) }
+    Some(b)
+}
+
+fn count(n: &Handle, name: &str) -> usize {
+    usize::from(tag(n).as_deref() == Some(name)) + n.children.borrow().iter().map(|c| count(c, name)).sum::<usize>()
 }
 
 fn image(n: &Handle) -> Option<Block> {
@@ -1874,7 +1898,7 @@ fn md_blocks(lines: &[&str], off: Off, mut spans: Option<&mut Vec<(usize, usize)
             // (`dataview`, `query`, a plugin's): guessing one would rewrite it on the next save.
             let word = info.split_whitespace().next().unwrap_or("");
             let lang = if off.file { crate::lang::from_token(word) } else { crate::lang::resolve(word).to_string() };
-            out.push(Block::new(BlockKind::Code { lang, caption: None, wrap: false, show_code: false, raw: false }, RichText::plain(code.join("\n"))));
+            out.push(Block::new(BlockKind::code(lang), RichText::plain(code.join("\n"))));
             i = j + 1;
             last_list = false;
             continue;
@@ -1886,7 +1910,7 @@ fn md_blocks(lines: &[&str], off: Off, mut spans: Option<&mut Vec<(usize, usize)
         if off.file && let Some(n) = html_block_len(&lines[i..], para).filter(|&n| !(n == 1 && html_image_line(body).is_some())) {
             let lang = if esm_line(body) { "JavaScript" } else { "HTML" };
             let text = lines[i..i + n].join("\n");
-            out.push(Block::new(BlockKind::Code { lang: lang.into(), caption: None, wrap: false, show_code: false, raw: true }, RichText::plain(text)));
+            out.push(Block::new(BlockKind::Code { lang: lang.into(), caption: None, wrap: crate::model::code_wrap(), show_code: false, raw: true, lines: true }, RichText::plain(text)));
             i += n;
             last_list = false;
             continue;
@@ -2026,6 +2050,10 @@ fn md_blocks(lines: &[&str], off: Off, mut spans: Option<&mut Vec<(usize, usize)
         }
         // Leading spaces stay literal; so do a file's tabs (a paste's runs of them are one space).
         let line = line.trim_end();
+        // A file's `\` at the end of a line, the paragraph going on under it, is the break itself, not a character
+        // (CommonMark's hard break, #676): each line is a paragraph here already.
+        let goes_on = |l: &&str| matches!(&md_blocks(&[*l], off, None)[..], [b] if b.kind == BlockKind::Text);
+        let line = if off.file && escaped(line.as_bytes(), line.len()) && lines.get(i + 1).is_some_and(goes_on) { line[..line.len() - 1].trim_end() } else { line };
         out.push(Block::new(BlockKind::Text, md_inline(&if off.file { line.to_string() } else { tabs(line) })));
         i += 1;
     }
@@ -2845,7 +2873,7 @@ fn code_span_end(b: &[u8], at: usize) -> usize {
 }
 
 /// Whether the byte at `at` follows an odd number of backslashes.
-fn escaped(b: &[u8], at: usize) -> bool {
+pub(crate) fn escaped(b: &[u8], at: usize) -> bool {
     b[..at].iter().rev().take_while(|&&c| c == b'\\').count() % 2 == 1
 }
 

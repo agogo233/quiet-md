@@ -390,6 +390,14 @@ pub fn start(window: &mut Window, cx: &mut App) {
                     eprintln!("devtools: sel {} {}", rest.trim(), at.unwrap_or_else(|| "none".into()));
                     continue
                 }
+                // `native-cursors`: has the platform make its cursor for every style (GPUI's debug state
+                // matches each against the current one) and logs `native-cursors ok`; a cursor the
+                // system throws on ends the run instead (#688, tools/harness/board_open_hover.py).
+                "native-cursors" => {
+                    let s = cx.update(|cx| cx.debug_state());
+                    eprintln!("devtools: native-cursors ok {}", s["platform"]["current_cursor_style"]);
+                    continue
+                }
                 // `pointer <x> <y>`: logs the pointer the window asks for there (`pointer <x> <y> <style>`).
                 // `pointers <name> [step]`: the pointer at every `step` points (default 4) as a grid in
                 // `<FDL_SHOTS>/<name>.pointers`, a letter a point (`.` arrow, `h` hand, `i` I-beam, `g` grab,
@@ -1402,7 +1410,7 @@ fn mouse_step(view: usize, cmd: &str, n: &[f32]) -> bool {
 
 fn run(cmd: &str, rest: &str, window: &mut Window, cx: &mut App) {
     match cmd {
-        "move" | "dragto" | "dragby" if BENCHING.load(std::sync::atomic::Ordering::Relaxed) => {
+        "move" | "dragto" | "dragby" if cfg!(windows) || BENCHING.load(std::sync::atomic::Ordering::Relaxed) => {
             let n = nums(rest);
             if n.len() >= 2 {
                 let (x, y) = match cmd {
@@ -1412,6 +1420,23 @@ fn run(cmd: &str, rest: &str, window: &mut Window, cx: &mut App) {
                 };
                 let pressed_button = (cmd != "move").then_some(MouseButton::Left);
                 window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: point(px(x), px(y)), pressed_button, modifiers: Modifiers::default() }), cx);
+            }
+        }
+        #[cfg(windows)]
+        "click" | "down" | "up" => {
+            let n = nums(rest);
+            if n.len() >= 2 {
+                let position = point(px(n[0]), px(n[1]));
+                let modifiers = held();
+                let button = MouseButton::Left;
+                if cmd != "up" {
+                    *DRAG_AT.lock().unwrap() = (n[0], n[1]);
+                    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers }), cx);
+                    window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false }), cx);
+                }
+                if cmd != "down" {
+                    window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count: 1 }), cx);
+                }
             }
         }
         // A finger: `tdown x y`, `tmove x y`, `tup x y`, raw touches through
@@ -1746,8 +1771,9 @@ fn capture(_: &mut Window, _: &mut App, path: &str) -> anyhow::Result<()> {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-fn capture(_: &mut Window, _: &mut App, _: &str) -> anyhow::Result<()> {
-    anyhow::bail!("capture is only implemented on macOS")
+fn capture(window: &mut Window, cx: &mut App, path: &str) -> anyhow::Result<()> {
+    window.render_offscreen(cx)?.save(path)?;
+    Ok(())
 }
 
 #[cfg(not(target_os = "macos"))]

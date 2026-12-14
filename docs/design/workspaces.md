@@ -73,13 +73,13 @@ Obsidian Vault      ← 用户打开的 Obsidian 库
 | `.quiet/settings.json` | `scroll_top` 阅读位置 | 文件夹级 | 按文档记 |
 | | `history_limit` 每篇保留几个版本 | 文件夹级 | 决定这个文件夹 `.quiet/history/` 的大小，跟着同步也应一致 |
 | | `home_manual_initialized` | 文件夹级 | 标记这个顶层文件夹的手动排序已经初始化过 |
-| | `home_list`、`home_sort`、`home_folders_first` 主页视图 | 应用级 | 主页是全部顶层文件夹的汇总视图，不属于哪个顶层文件夹 |
+| | `home_list`、`home_sort`、`folders_first`（0.2.10 及以前叫 `home_folders_first`）主页视图 | 应用级 | 主页是全部顶层文件夹的汇总视图，不属于哪个顶层文件夹 |
 | | `sidebar_width`、`quick_note_size`、`refs_hide_no_ask` | 应用级 | 窗口和界面状态 |
 | 本机 `libraries/<key>.json`（`Local`） | `window_size`、`window_origin`、`window_display` | 应用级 | 窗口位置 |
 | | `files` 单个本机文件 | 应用级 | 和顶层文件夹无关 |
 | | `opened` 最近打开时间 | 本机·按顶层文件夹 | sync.md 1.5：设备状态，不同步 |
 | `.quiet/preferences.json` | `language`/`english`、`appearance`、`motion`、`opaque_window`、`ui_font`、`ui_family`、`font_favorites`、`recent_*_fonts` | 应用级 | 应用界面 |
-| | `quick_hotkey`、`auto_update`、`seen_version`、`browser`、`search_engine`、`start_home`、`remote_images` | 应用级 | 这台机器和应用本身的行为（`remote_images` 是本机的联网隐私选择） |
+| | `quick_hotkey`、`seen_version`、`browser`、`search_engine`、`start_home`、`remote_images` | 应用级 | 这台机器和应用本身的行为（`remote_images` 是本机的联网隐私选择） |
 | | `new_default`、`last_new`、`find_regex`、`backspace_to_title` | 应用级 | 个人编辑习惯，跨文件夹一致 |
 | | `migrate_later`（「稍后」迁移到真实文件夹的时间） | 本机·按顶层文件夹 | 只对某个旧库有意义，是这台设备上的一次选择 |
 | | `theme`/`feishu` 文档主题、`doc_family` 文档字体 | **文件夹级（W21 已定）** | 跟着文件夹走；切换到另一个顶层文件夹的文档时外观跟着变，这是有意的。没有设置的顶层文件夹先看它旧的 `.quiet/preferences.json`（从旧版升级来的库保持原样），再用内置默认主题 |

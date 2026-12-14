@@ -13,7 +13,7 @@ use crate::model::*;
 use crate::store::Store;
 use crate::editor_theme::{self as theme, Theme, craft};
 use crate::editor_ui::{ROW_RADIUS, TipExt, ToastKind, icon};
-use crate::design::toolbar::{TOOLBAR_GAP, TOOLBAR_H, toolbar_layout, w as tw};
+use crate::design::toolbar::{TOOLBAR_H, toolbar_layout, w as tw};
 use crate::design::{Button, ButtonGroupSeparator, ButtonSize, Toggle, Toolbar};
 use gpui::{prelude::FluentBuilder, *};
 use std::cell::{Cell, RefCell};
@@ -478,6 +478,7 @@ pub fn picture_ready(path: &Path, long: f32, cx: &App) -> Option<Instant> {
 /// Decodes `path` with its long edge at most `cap` pixels (0: as is), keeping a few pixels of
 /// it for `tiny`.
 fn decode_kept(path: &Path, cap: u32) -> Decoded {
+    if let Some(moving) = animated_webp(path, cap) { return Ok(moving) }
     let (im, w, _) = shrunk(path, cap)?;
     if cap > 0 {
         let mut t = im.thumbnail(TINY_SIDE, TINY_SIDE).into_rgba8();
@@ -489,6 +490,35 @@ fn decode_kept(path: &Path, cap: u32) -> Decoded {
         TINY.lock().unwrap().get_or_insert_with(HashMap::new).insert(Arc::from(path), (small, mean, Instant::now(), false));
     }
     finish(im, w)
+}
+
+/// An animated WebP with its frames (#674: only its first showed), each with its long edge at most `cap`,
+/// as a still one is. None for any other file, told by its first bytes, and for one whose frames don't
+/// all read: its first is shown then, as a still.
+fn animated_webp(path: &Path, cap: u32) -> Option<Arc<RenderImage>> {
+    use image::{AnimationDecoder as _, ImageDecoder as _};
+    let mut head = [0u8; 21];
+    std::io::Read::read_exact(&mut fdl_core::vfs::File::open(path).ok()?, &mut head).ok()?;
+    // The extended header's flags: 0x02 is the animation's.
+    if !(head.starts_with(b"RIFF") && &head[8..16] == b"WEBPVP8X" && head[20] & 0x02 != 0) { return None }
+    let bytes = fdl_core::vfs::read(path).ok()?;
+    let mut d = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(&bytes)).ok()?;
+    if !d.has_animation() { return None }
+    let _ = d.set_background_color(image::Rgba([0, 0, 0, 0]));
+    let (w, h) = d.dimensions();
+    let k = if cap > 0 { (cap as f64 / w.max(h).max(1) as f64).min(1.) } else { 1. };
+    let (sw, sh) = (((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1));
+    let mut frames = vec![];
+    for f in d.into_frames() {
+        let f = f.ok()?;
+        let delay = f.delay();
+        let mut im = f.into_buffer();
+        if k < 1. { im = image::imageops::thumbnail(&im, sw, sh); }
+        for px in im.as_chunks_mut::<4>().0 { px.swap(0, 2); }
+        frames.push(image::Frame::from_parts(im, 0, 0, delay));
+    }
+    if frames.is_empty() { return None }
+    Some(Arc::new(RenderImage::new(frames).with_scale_factor(sw as f32 / w.max(1) as f32)))
 }
 
 /// The shrunken image keeps the file's size for layout through its scale factor.
@@ -814,7 +844,7 @@ impl ImageCache for DocImages {
             self.keep_sweeping(cx);
             self.0.borrow_mut().insert(r.clone(), Slot { path: key.as_ref().map(|k| k.0.clone()), image: None, used: now, windows: HashMap::from([(id, now)]), generation: generation.clone(), waiters: vec![window.current_view()], ready: None, whole: untracked, wanted: wanted.clone() });
             let generation = Arc::downgrade(&generation);
-            // Animated GIFs keep all their frames at full size (gpui's loader).
+            // Animated GIFs keep all their frames at full size (gpui's loader); WebPs theirs in `animated_webp`.
             let gif = key.as_ref().is_some_and(|(p, _)| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif")));
             let work: Work = match key {
                 Some((p, c)) if !gif => Ok((p, c)),
@@ -944,11 +974,6 @@ impl ImageUi {
     }
 }
 
-/// `p` from the top-level folder `root` holding it (as the system writes it),
-/// else the whole path: what the image toolbar shows (#544).
-fn shown_path(p: &Path, root: &Path) -> String {
-    crate::copy_path::shown(p.strip_prefix(root).ok().filter(|r| !r.as_os_str().is_empty()).unwrap_or(p))
-}
 
 /// `s` with its middle cut to "…" so `keep` characters remain, half from
 /// either end (the folder it starts in and the file name both stay).
@@ -1923,31 +1948,44 @@ impl Editor {
             );
             widths.extend([tw::SEPARATOR, tw::BUTTON]);
         }
-        // #544: where the file is, from its top-level folder (the whole path on
-        // hover; a press copies what it shows), and 在访达中显示 — for a missing
-        // image, where it was looked for and the nearest folder that is there.
-        if let Some((path, there)) = self.img.on_disk(src).filter(|_| !cropping) {
-            let root = Store::active_dir();
-            let rel = path.strip_prefix(&root).is_ok_and(|r| !r.as_os_str().is_empty());
-            let full = shown_path(&path, &root);
-            let g = crate::design::geo();
+        // #544: where the file is — 复制图片路径 (the whole path in its tip, a press copies it) and
+        // 在访达中显示, two icons (晚茶与夏: the path written out was the widest thing on the bar for
+        // an action seldom used); for a missing image, where it was looked for and the nearest
+        // folder that is there. A web picture: 复制链接 only.
+        let copy_btn = |id: &'static str, text: String, tip: String, done: &'static str| {
+            btn(id, "link").tip_label(tip, crate::ui::TipSide::Above)
+                .on_mouse_down(MouseButton::Left, cx.listener(move |e, _, window, cx| {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    match crate::clipboard::FAKE_CLIPBOARD.lock().unwrap().as_mut() {
+                        Some(f) => *f = crate::clipboard::FakeClipboard { text: text.clone(), ..Default::default() },
+                        None => cx.write_to_clipboard(ClipboardItem::new_string(text.clone())),
+                    }
+                    e.toast_kind(ToastKind::Success, done, cx);
+                }))
+        };
+        // (a tip at most 480 wide and inside the window: a long path or address loses its middle)
+        let fit = |full: &str| {
             let mut style = window.text_style();
             style.font_family = crate::theme::ui_family().into();
-            let line_w = |t: &str| f32::from(window.text_system().shape_line(t.to_string().into(), px(g.text), &[style.to_run(t.len())], None).width);
-            let rest = toolbar_layout(&widths).1 + 2. * (tw::SEPARATOR + TOOLBAR_GAP) + tw::BUTTON + TOOLBAR_GAP;
-            let room = (240_f32).min(f32::from(viewport.size.width) - 16. - rest) - 2. * g.button_px;
-            let mut label = full.clone();
-            let mut keep = full.chars().count();
-            let mut lw = line_w(&label);
+            let line_w = |t: &str| f32::from(window.text_system().shape_line(t.to_string().into(), px(12.), &[style.to_run(t.len())], None).width);
+            let room = (480_f32).min(f32::from(viewport.size.width) - 32.) - 2. * crate::design::geo().tip_px;
+            let (mut shown, mut keep) = (full.to_string(), full.chars().count());
+            let mut lw = line_w(&shown);
             while lw > room && keep > 8 {
                 keep = (keep as f32 * room / lw).floor().min(keep as f32 - 1.) as usize;
-                label = cut_middle(&full, keep);
-                lw = line_w(&label);
+                shown = cut_middle(full, keep);
+                lw = line_w(&shown);
             }
+            shown
+        };
+        if (src.starts_with("http://") || src.starts_with("https://")) && !cropping {
+            bar = bar.child(sep()).child(copy_btn("itb-link", src.to_string(), format!("{}\n{}", fit(src), crate::settings::tr("复制链接", "Copy Link")), crate::settings::tr("已复制链接", "Link copied")));
+            widths.extend([tw::SEPARATOR, tw::BUTTON]);
+        } else if let Some((path, there)) = self.img.on_disk(src).filter(|_| !cropping) {
             let target = if there { Some(path.clone()) } else { nearest_dir(&path) };
-            // (a phone has no path to show: its pictures are the app's own, and the label is the
-            // widest thing on the bar)
-            let shows = lw <= room && !crate::design::touch();
+            // (a phone has no path to give: its pictures are the app's own)
+            let shows = !crate::design::touch();
             // (upright on a phone the bar has no room for it either)
             let target = target.filter(|_| crate::local_folders::can_reveal() && !tight);
             if shows || target.is_some() {
@@ -1956,22 +1994,8 @@ impl Editor {
             }
             if shows {
                 let abs = crate::copy_path::shown(&path);
-                let copy_tip = if rel { crate::settings::tr("复制相对路径", "Copy Relative Path") } else { crate::settings::tr("复制路径", "Copy Path") };
-                let copied = full.clone();
-                bar = bar.child(
-                    Button::ghost("itb-path").sized(ButtonSize::Sm).label(label)
-                        .tip_label(format!("{abs}\n{copy_tip}"), crate::ui::TipSide::Above)
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |e, _, window, cx| {
-                            cx.stop_propagation();
-                            window.prevent_default();
-                            match crate::clipboard::FAKE_CLIPBOARD.lock().unwrap().as_mut() {
-                                Some(f) => *f = crate::clipboard::FakeClipboard { text: copied.clone(), ..Default::default() },
-                                None => cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())),
-                            }
-                            e.toast_kind(ToastKind::Success, if rel { crate::settings::tr("已复制相对路径", "Relative path copied") } else { crate::settings::tr("已复制路径", "Path copied") }, cx);
-                        })),
-                );
-                widths.push(lw + 2. * g.button_px);
+                bar = bar.child(copy_btn("itb-path", abs.clone(), format!("{}\n{}", fit(&abs), crate::settings::tr("复制图片路径", "Copy Image Path")), crate::settings::tr("已复制", "Copied")));
+                widths.push(tw::BUTTON);
             }
             if let Some(target) = target {
                 bar = bar.child(
@@ -2835,7 +2859,7 @@ impl Editor {
             let dest = self.img.remote_path(&url);
             let u = url.clone();
             let refs = referers(&u);
-            let task = cx.background_executor().spawn(async move { refs.iter().any(|r| download(&u, &dest, r.as_deref())) });
+            let task = cx.background_executor().spawn(async move { fetch(&u, &dest, &refs, FETCH_FOR) });
             cx.spawn(async move |this, cx| {
                 let ok = task.await;
                 let _ = this.update(cx, |e, cx| {
@@ -2990,7 +3014,29 @@ const MAX_DOWNLOADS: usize = 4;
 
 const BROWSER_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
-fn download(url: &str, dest: &Path, referer: Option<&str>) -> bool {
+/// The longest one picture takes, every Referer and retry together (#683): each try had a minute of its own, and
+/// curl waits as long as a busy host's Retry-After says, so a few pictures spun on and the rest waited behind them.
+/// Past it a picture is 加载失败, with its 重试.
+const FETCH_FOR: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// `url` into `dest`, with each of `refs` in turn until one works or `within` is over.
+fn fetch(url: &str, dest: &Path, refs: &[Option<String>], within: std::time::Duration) -> bool {
+    let until = Instant::now() + within;
+    refs.iter().any(|r| Instant::now() < until && download(url, dest, r.as_deref(), until))
+}
+
+/// Waits for `child`, ended once `until` is past; whether it did its work.
+fn finished(mut child: std::process::Child, until: Instant) -> bool {
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) => return s.success(),
+            Ok(None) if Instant::now() < until => std::thread::sleep(std::time::Duration::from_millis(40)),
+            _ => { let _ = child.kill(); let _ = child.wait(); return false }
+        }
+    }
+}
+
+fn download(url: &str, dest: &Path, referer: Option<&str>, until: Instant) -> bool {
     if !crate::net::network_allowed() { return false }
     let Some(dir) = dest.parent() else { return false };
     let Some(assets) = dir.parent() else { return false };
@@ -2999,7 +3045,7 @@ fn download(url: &str, dest: &Path, referer: Option<&str>) -> bool {
     let tmp = dest.with_extension(format!("{}.part", uuid::Uuid::new_v4()));
     let Ok(file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) else { return false };
     let mut curl = std::process::Command::new("curl");
-    curl.args(["-q", "-gfsSL", "--proto", "=http,https", "--proto-redir", "=http,https", "--connect-timeout", "15", "--max-time", "60", "--retry", "2", "--retry-delay", "1", "-A", BROWSER_UA])
+    curl.args(["-q", "-gfsSL", "--proto", "=http,https", "--proto-redir", "=http,https", "--connect-timeout", "15", "--max-time", "60", "--speed-time", "20", "--speed-limit", "1", "--retry", "2", "--retry-delay", "1", "-A", BROWSER_UA])
         .args(referer.map(|r| ["-e", r]).into_iter().flatten())
         .arg("--")
         .arg(url)
@@ -3009,7 +3055,7 @@ fn download(url: &str, dest: &Path, referer: Option<&str>) -> bool {
     // No console window flashing up on Windows (#415).
     #[cfg(target_os = "windows")]
     { use std::os::windows::process::CommandExt; curl.creation_flags(0x0800_0000); }
-    let fetched = curl.status().is_ok_and(|s| s.success());
+    let fetched = curl.spawn().is_ok_and(|c| finished(c, until));
     drop(curl);
     let ok = fetched
         && (image::ImageReader::open(&tmp).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|r| r.into_dimensions().ok()).is_some()
@@ -3234,6 +3280,59 @@ mod tests {
     use crate::model::{Block, BlockKind, RichText};
     use gpui::ImageFormat;
 
+    /// #683: a host that never answers, or says to come back in ten minutes, fails in time; nothing is left behind.
+    #[test]
+    fn a_picture_that_never_comes_fails_in_time() {
+        use std::io::{Read, Write};
+        for reply in ["", "HTTP/1.1 503 Busy\r\nRetry-After: 600\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"] {
+            let host = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/a.png", host.local_addr().unwrap());
+            std::thread::spawn(move || {
+                let mut held = vec![];
+                for c in host.incoming().flatten() {
+                    let mut c = c;
+                    let _ = c.read(&mut [0; 1024]);
+                    let _ = c.write_all(reply.as_bytes());
+                    if reply.is_empty() { held.push(c) }
+                }
+            });
+            let dir = fdl_core::vfs::TestDir::new("quiet-fetch");
+            let cache = dir.join("cache");
+            let start = std::time::Instant::now();
+            assert!(!super::fetch(&url, &cache.join("a.png"), &[Some("http://a.b/".into()), None], std::time::Duration::from_secs(2)));
+            assert!(start.elapsed() < std::time::Duration::from_secs(10), "{:?}", start.elapsed());
+            assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 0, "no part left");
+        }
+    }
+
+    /// #674: an animated WebP keeps its frames and their times, shrunk like a still; a still one is one frame.
+    #[test]
+    fn animated_webps_keep_their_frames() {
+        let still = |c: [u8; 4]| {
+            let mut out = vec![];
+            image::codecs::webp::WebPEncoder::new_lossless(&mut out).encode(&c.repeat(40 * 20), 40, 20, image::ExtendedColorType::Rgba8).unwrap();
+            out
+        };
+        let (red, blue) = (still([255, 0, 0, 255]), still([0, 0, 255, 255]));
+        let chunk = |name: &[u8; 4], data: &[u8]| { let mut c = name.to_vec(); c.extend((data.len() as u32).to_le_bytes()); c.extend(data); if data.len() % 2 == 1 { c.push(0) } c };
+        let u24 = |n: u32| n.to_le_bytes()[..3].to_vec();
+        // The still files' own image chunk (after RIFF, size, WEBP), framed.
+        let frame = |f: &[u8], ms: u32| chunk(b"ANMF", &[u24(0), u24(0), u24(39), u24(19), u24(ms), vec![0], f[12..].to_vec()].concat());
+        let body = [b"WEBP".to_vec(), chunk(b"VP8X", &[vec![0x12, 0, 0, 0], u24(39), u24(19)].concat()), chunk(b"ANIM", &[0; 6]), frame(&red, 80), frame(&blue, 200)].concat();
+        let dir = fdl_core::vfs::TestDir::new("quiet-webp");
+        let (moving, one) = (dir.join("a.webp"), dir.join("b.webp"));
+        std::fs::write(&moving, chunk(b"RIFF", &body)).unwrap();
+        std::fs::write(&one, &red).unwrap();
+        for (cap, w) in [(0, 40), (10, 10)] {
+            let im = decode_kept(&moving, cap).unwrap();
+            assert_eq!((im.frame_count(), im.size(0).width.0), (2, w), "cap {cap}");
+            assert_eq!([0, 1].map(|i| im.delay(i).numer_denom_ms().0 / im.delay(i).numer_denom_ms().1), [80, 200]);
+            // BGRA (the decoder's blending may round a channel down by one)
+            for (i, want) in [[0u8, 0, 255, 255], [255, 0, 0, 255]].iter().enumerate() { assert!(im.as_bytes(i).unwrap()[..4].iter().zip(want).all(|(a, b)| a.abs_diff(*b) <= 1), "frame {i}"); }
+        }
+        assert_eq!(decode_kept(&one, 0).unwrap().frame_count(), 1);
+    }
+
     /// #648: an SVG file, a `data:` SVG written out or in base64, and SVG code become a PNG drawn
     /// sharp from it, shown at the SVG's own width; an empty one is refused.
     #[test]
@@ -3284,17 +3383,12 @@ mod tests {
         assert_eq!(super::referers("http://a.b:8080?x=1"), [Some("http://a.b:8080/".to_string()), None]);
     }
 
-    /// #544: the toolbar's path keeps its two ends, is from the top-level folder when it is in it.
+    /// A missing picture's long path keeps its two ends; 在访达中显示 finds the nearest folder there (#544).
     #[test]
-    fn image_path_shown_from_its_folder_and_cut_in_the_middle() {
-        use std::path::Path;
+    fn image_path_cut_in_the_middle() {
         assert_eq!(super::cut_middle("abcdef", 6), "abcdef");
         assert_eq!(super::cut_middle("media/0123456789.png", 9), "media….png");
         assert_eq!(super::cut_middle("日本語のファイル名", 4), "日本…ル名");
-        let root = Path::new("/notes/vault");
-        let sep = if cfg!(windows) { "\\" } else { "/" };
-        assert_eq!(super::shown_path(&root.join(".assets").join("a.png"), root), format!(".assets{sep}a.png"));
-        assert_eq!(super::shown_path(Path::new("/elsewhere/a.png"), root), crate::copy_path::shown(Path::new("/elsewhere/a.png")));
         let dir = fdl_core::vfs::TestDir::new("img-nearest");
         std::fs::create_dir_all(dir.join("media")).unwrap();
         assert_eq!(super::nearest_dir(&dir.join("media").join("gone").join("x.png")), Some(dir.join("media")));
@@ -3371,7 +3465,7 @@ mod tests {
             let _ = s.write_all(&body);
         });
         let dest = dir.join("out");
-        assert!(super::download(&format!("http://127.0.0.1:{port}/x"), &dest, None));
+        assert!(super::download(&format!("http://127.0.0.1:{port}/x"), &dest, None, std::time::Instant::now() + super::FETCH_FOR));
         let ua = rx.recv().unwrap();
         assert!(ua.starts_with("user-agent: mozilla/5.0"), "got: {ua:?}");
         assert!(dest.fs_is_file());

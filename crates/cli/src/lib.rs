@@ -331,6 +331,7 @@ fn to_calls(cmd: &str, a: &mut Args, input: &mut Input) -> R<(Vec<(String, Value
         ("settings", _) => {
             put(&mut v, "folder", a.get("in"));
             put(&mut v, "trash_days", num("trash-days")); put(&mut v, "history_limit", num("history-limit"));
+            if !a.all("set").is_empty() { v["set"] = json!(a.all("set")); }
             "settings"
         }
         ("info", _) => { with_doc(&mut v, false)?; "info" }
@@ -536,6 +537,8 @@ fn to_calls(cmd: &str, a: &mut Args, input: &mut Input) -> R<(Vec<(String, Value
 pub fn main(mut raw: Vec<String>) -> ! {
     // The app runs this binary with `--cli` first (Windows quiet.exe); peel it.
     if raw.first().map(String::as_str) == Some("--cli") { raw.remove(0); }
+    // Titles sort as the app lists them, in its interface language (拼音 in 简体中文).
+    fdl_core::natural::set_language(&library::app_language());
     let json_out = wants_json(&raw);
     if raw.first().map(String::as_str) == Some("mcp") { std::process::exit(mcp::serve(raw[1..].to_vec())); }
     // Who writes: a script, or the CLI in whichever agent runs it (a page open in Quiet whose save
