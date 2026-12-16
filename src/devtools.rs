@@ -797,7 +797,7 @@ pub fn start(window: &mut Window, cx: &mut App) {
                 continue;
             }
             if cmd == "check-save-safety" {
-                cx.update(|cx| crate::app::check_save_safety(rest.trim(), cx));
+                crate::app::check_save_safety(rest.trim(), cx).await;
                 continue;
             }
             #[cfg(target_os = "macos")]
