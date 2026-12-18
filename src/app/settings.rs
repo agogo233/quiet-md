@@ -6,7 +6,6 @@ use crate::prefs::{typewriter, paragraph_focus, browsers, Preferences, load, pre
 use crate::{app::Workspace, shell::View, theme::{self, Theme}, themes, ui};
 use crate::design::{Button, ButtonSize, Field, FieldSize, MenuItem, MenuLabel, Popover, Segment, Segmented, menu};
 use crate::ui::{TitleBarExt, TipExt};
-use crate::design::Pointer;
 use crate::input::{TextField, TextFieldEvent};
 use crate::sidebar as sb;
 use gpui::{prelude::FluentBuilder, *};

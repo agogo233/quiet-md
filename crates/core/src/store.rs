@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use crate::time::now;
 use crate::app_dirs::{library_key, local_base, local_data_dir};
 use crate::device::{Device, device};
-use crate::disk::{Flush, hold_dataless, in_cloud, not_written, placeholder_only, reread, sync_file, unhold, write_atomic, write_atomic_then, write_atomic_with, write_cache};
+use crate::disk::{Flush, hold_dataless, in_cloud, not_written, placeholder_only, reread, unhold, write_atomic, write_atomic_then, write_atomic_with, write_cache};
 #[cfg(test)]
 use crate::disk::SYNCED_WRITES;
 use crate::doc_kind::{DocKind, read_only_name};

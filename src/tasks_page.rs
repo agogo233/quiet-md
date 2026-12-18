@@ -82,7 +82,7 @@ impl Workspace {
         let vh = f32::from(window.viewport_size().height);
         let count = |f: usize| p.docs.iter().map(|d| d.todos.iter().filter(|r| shown(r, f)).count()).sum::<usize>();
         let labels = [tr("未办", "Open"), tr("已办", "Done"), tr("全部", "All")];
-        let mut tabs = Segmented::new().named("tp-filter");
+        let mut tabs = Segmented::new("tp-filter");
         for (i, l) in labels.iter().enumerate() {
             tabs = tabs.child(Segment::new(("tp-filter", i), format!("{l} {}", count(i))).selected(p.filter == i)
                 .on_click(cx.listener(move |w, _, _, cx| { if let Some(p) = &mut w.tasks_page { p.filter = i; p.scroll.set_offset(point(px(0.), px(0.))); } cx.notify() })));

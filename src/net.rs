@@ -4,7 +4,7 @@
 //! too, `remote::proxy`). Shared by font downloads (`font_downloads`) and
 //! whatever else fetches a file with curl.
 
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 /// Whether `QUIET_NO_NETWORK` forces every request off (CLI and automation; it beats the preference).
 pub(crate) fn forced_off() -> bool {

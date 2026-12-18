@@ -4,7 +4,7 @@ use crate::releases::{PLACED, SHOWN, TOGGLED};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::app::Workspace;
-use crate::design::{color, Badge, Button, ButtonSize, Card, Separator};
+use crate::design::{color, Badge, Button, ButtonSize, Card, Pointer, Separator};
 use crate::l10n::tr;
 use crate::theme;
 use crate::releases::{OVERDRAW, VERSION, all, next_shown, page_slice, place, rich};
