@@ -5,7 +5,7 @@
 
 use crate::file_diff::{FileDiff, file_diff};
 use crate::git_export::{Commit, Source};
-use crate::remote::cloud::api::FileVersion;
+use crate::object_model::FileVersion;
 use anyhow::Result;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -245,9 +245,8 @@ pub struct Revert { pub first: usize, pub last: usize, pub put: Vec<String>, pub
 
 /// The folder's files now (path → blob id), as a history names them.
 pub fn on_disk(root: &Path, keep: &dyn Fn(&str) -> bool) -> BTreeMap<String, String> {
-    let dir = crate::remote::engine::Dir(root.to_path_buf());
-    let list = crate::remote::engine::Folder::list(&dir).unwrap_or_default();
-    list.into_iter().filter(|l| crate::remote::engine::synced(&l.path) && keep(&l.path))
+    let list = crate::library_files::list(root).unwrap_or_default();
+    list.into_iter().filter(|l| crate::library_files::synced(&l.path) && keep(&l.path))
         .filter_map(|l| crate::vfs::read(root.join(&l.path)).ok().map(|b| (l.path, crate::hash::blob_sha(&b)))).collect()
 }
 
@@ -255,9 +254,8 @@ pub fn on_disk(root: &Path, keep: &dyn Fn(&str) -> bool) -> BTreeMap<String, Str
 pub fn write(root: &Path, writes: &[(String, Option<Vec<u8>>)]) -> Result<()> {
     if writes.is_empty() { return Ok(()) }
     if let Some(l) = crate::writers::library_of(root) { crate::journal::watch(root, &l) }
-    let dir = crate::remote::engine::Dir(root.to_path_buf());
     for (p, b) in writes {
-        match b { Some(b) => crate::remote::engine::Folder::write(&dir, p, b), None => crate::remote::engine::Folder::remove(&dir, p) }.map_err(|e| anyhow::anyhow!("{p}: {e}"))?;
+        match b { Some(b) => crate::library_files::write(root, p, b, false), None => crate::library_files::remove(root, p) }.map_err(|e| anyhow::anyhow!("{p}: {e}"))?;
     }
     crate::writers::flush(root);
     Ok(())
@@ -271,7 +269,7 @@ mod objects_past {
     use std::collections::BTreeMap;
     use crate::git_export::{Commit as Point, Source};
     use crate::history_ops::Past;
-    use crate::remote::cloud::api::FileVersion;
+    use crate::object_model::FileVersion;
     use std::collections::HashMap;
 
     impl Source for Objects {

@@ -155,7 +155,7 @@ impl Objects {
         raw.extend_from_slice(bytes);
         let p = self.path(&sha);
         crate::vfs::create_dir_all(p.parent().unwrap())?;
-        crate::store::write_atomic(&p, &miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6))?;
+        crate::disk::write_atomic(&p, &miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6))?;
         Ok(sha)
     }
 
@@ -206,7 +206,7 @@ impl Objects {
         let _back = Back(self.dir.clone());
         #[cfg(not(target_family = "wasm"))]
         let _lock = {
-            let p = crate::store::local_data_dir().join("locks").join(format!("objects-{}.lock", &crate::hash::blob_sha(self.dir.to_string_lossy().as_bytes())[..16]));
+            let p = crate::app_dirs::local_data_dir().join("locks").join(format!("objects-{}.lock", &crate::hash::blob_sha(self.dir.to_string_lossy().as_bytes())[..16]));
             crate::vfs::create_dir_all(p.parent().unwrap())?;
             let f = crate::vfs::OpenOptions::new().create(true).truncate(false).write(true).open(&p)?;
             f.lock()?;
@@ -220,7 +220,7 @@ impl Objects {
     fn save_head(&self, h: &HeadFile) -> Result<()> {
         let p = self.head_path(&self.device);
         crate::vfs::create_dir_all(p.parent().unwrap())?;
-        crate::store::write_atomic(&p, &serde_json::to_vec_pretty(h)?)
+        crate::disk::write_atomic(&p, &serde_json::to_vec_pretty(h)?)
     }
 
     pub fn head(&self) -> Option<Sha> { self.head_file(None).head }
@@ -281,7 +281,7 @@ impl Objects {
     }
 
     fn make(&self, tree: Sha, parent: Option<Sha>, time: u64, message: &str) -> Commit {
-        Commit { v: OBJECT_VERSION, tree, parent, device: self.device.clone(), device_name: self.device_name.clone(), time, message: message.into(), enc: "none".into(), format: crate::store::FORMAT, app: format!("{}/{}", env!("CARGO_PKG_VERSION"), std::env::consts::OS), migrated_from: vec![] }
+        Commit { v: OBJECT_VERSION, tree, parent, device: self.device.clone(), device_name: self.device_name.clone(), time, message: message.into(), enc: "none".into(), format: crate::library_paths::FORMAT, app: format!("{}/{}", env!("CARGO_PKG_VERSION"), std::env::consts::OS), migrated_from: vec![] }
     }
 
     /// The newest head of any device (by its commit's time): where this device's first commit starts.
@@ -303,7 +303,7 @@ impl Objects {
                 let p = self.root.join(rel);
                 // Still only in iCloud: reading it would bring it down. It waits, noted, until it's here.
                 #[cfg(not(target_family = "wasm"))]
-                if crate::store::in_cloud(&p) { waiting.insert(rel.clone()); continue }
+                if crate::disk::in_cloud(&p) { waiting.insert(rel.clone()); continue }
                 match crate::vfs::metadata(&p) {
                     Ok(m) if m.is_file() => changes.push((rel.clone(), Some(crate::vfs::read(&p).with_context(|| format!("读 {rel} 失败"))?))),
                     // A folder now (a page that became one): its files are noted on their own.
@@ -667,7 +667,7 @@ mod live {
     const PRUNE_EVERY_MS: u64 = 60 * 60_000;
 
     fn store(root: &Path) -> Objects {
-        let d = crate::store::device();
+        let d = crate::device::device();
         Objects::at(root, &root.join(crate::library_paths::INTERNAL), &d.id, &d.label())
     }
 
@@ -722,6 +722,7 @@ mod live {
     /// what was noted while it was closed and reclaims space.
     pub fn enable(root: &Path, setup: Option<Setup>) {
         if !wanted() { return }
+        crate::writers::on_flush(flushed);
         { let mut a = ASKED.lock().unwrap(); if !a.iter().any(|r| r == root) { a.push(root.to_path_buf()) } }
         let mut roots = ON.lock().unwrap();
         let had = roots.iter().position(|r| r.0 == root);
@@ -779,7 +780,7 @@ mod live {
     type Scanned = BTreeMap<String, (u64, u128, Sha)>;
 
     fn scanned_path(root: &Path) -> PathBuf {
-        crate::store::local_data_dir().join("objects-scan").join(format!("{}.json", &crate::hash::blob_sha(root.to_string_lossy().as_bytes())[..16]))
+        crate::app_dirs::local_data_dir().join("objects-scan").join(format!("{}.json", &crate::hash::blob_sha(root.to_string_lossy().as_bytes())[..16]))
     }
 
     /// Every file of the folder by id, for its baseline; None when cut short (the folder closed or
@@ -790,7 +791,7 @@ mod live {
         let list = crate::library_files::list(root).unwrap_or_default();
         let at = scanned_path(root);
         let mut done: Scanned = crate::vfs::read(&at).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let save = |done: &Scanned| { if let Some(p) = at.parent() { let _ = crate::vfs::create_dir_all(p); } let _ = crate::store::write_atomic(&at, &serde_json::to_vec(done).unwrap_or_default()); };
+        let save = |done: &Scanned| { if let Some(p) = at.parent() { let _ = crate::vfs::create_dir_all(p); } let _ = crate::disk::write_atomic(&at, &serde_json::to_vec(done).unwrap_or_default()); };
         let mut out = vec![];
         let mut read = 0usize;
         for l in list.into_iter().filter(|l| crate::library_files::synced(&l.path)) {
@@ -799,7 +800,7 @@ mod live {
                 continue
             }
             let p = root.join(&l.path);
-            if crate::store::in_cloud(&p) { continue }
+            if crate::disk::in_cloud(&p) { continue }
             if stop() { save(&done); return None }
             let Ok(b) = crate::vfs::read(&p) else { continue };
             let sha = crate::hash::blob_sha(&b);
@@ -813,7 +814,7 @@ mod live {
         Some(out)
     }
 
-    /// From `writers::flush`: a batch of `actor`'s writes under `root` (`paths`, relative), and sync's
+    /// From `writers::flush` (`on_flush`, set by `enable`): a batch of `actor`'s writes under `root` (`paths`, relative), and sync's
     /// (`synced`, another device's changes taken in). An agent's batch is a commit (its round's
     /// others join it); Quiet's own saves one at most every `COMMIT_EVERY_MS`, the rest when the folder
     /// closes (`close`); sync's a commit of their own, after what was yours.

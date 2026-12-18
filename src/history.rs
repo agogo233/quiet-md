@@ -13,7 +13,7 @@ use crate::theme::Theme;
 use crate::ui::format_date;
 use crate::design::menu as dmenu;
 use fdl_core::versions::Version;
-use fdl_core::remote::cloud::api::FileVersion;
+use fdl_core::object_model::FileVersion;
 use gpui::{prelude::FluentBuilder, *};
 use std::collections::{HashMap, HashSet};
 
@@ -213,7 +213,7 @@ pub(crate) fn spaced(name: &str) -> String {
 /// session kept apart (`QUIET_CLOUD_HOME`) has an id of its own on the same computer.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn here(c: &fdl_core::git_export::Commit, who: String) -> String {
-    let d = fdl_core::store::device();
+    let d = fdl_core::device::device();
     if c.device != d.id && c.device_name != d.label() { return who }
     match who.rsplit_once(" · ") { Some((ws, _)) => ws.to_string(), None => "你".into() }
 }

@@ -16,12 +16,12 @@ pub fn is_markdown_path(p: &std::path::Path) -> bool {
 }
 
 /// A file Quiet edits where it is, by the one list of what it opens
-/// (`shown::LIBRARY_FILES`): Markdown. `Store::open_local` keeps a 本机文件 as
+/// (`doc_kind::LIBRARY_FILES`): Markdown. `Store::open_local` keeps a 本机文件 as
 /// Markdown only: a DocxXML page's file is named by its title and its links and
 /// pictures are read from the library, a 数据库 is found by its place there, and a
 /// 画板 keeps its pictures there, so those are not opened in place.
 pub fn opens_here(p: &std::path::Path) -> bool {
-    p.file_name().and_then(|n| n.to_str()).and_then(fdl_core::shown::kind_of_name).is_some_and(|(kind, markdown)| kind.is_doc() && markdown)
+    p.file_name().and_then(|n| n.to_str()).and_then(fdl_core::doc_kind::kind_of_name).is_some_and(|(kind, markdown)| kind.is_doc() && markdown)
 }
 
 /// Markdown files to open: the system open panel, or a scripted answer.
@@ -180,11 +180,11 @@ mod tests {
         }
     }
 
-    /// Only Markdown is edited where it is; the list is `shown::LIBRARY_FILES`.
+    /// Only Markdown is edited where it is; the list is `doc_kind::LIBRARY_FILES`.
     #[test]
     fn markdown_opens_here() {
         for p in ["a/会议记录.md", ".assets/files/x/notes.MD", "b.markdown", "c.mdown"] { assert!(super::opens_here(std::path::Path::new(p)), "{p}"); }
         for p in ["报告.pdf", "页.xml", "图.excalidraw", "表.sqlite", "幻灯片.pptx", "a.txt", ".md", "无扩展名"] { assert!(!super::opens_here(std::path::Path::new(p)), "{p}"); }
-        for (ext, _, markdown) in fdl_core::shown::LIBRARY_FILES { assert_eq!(super::opens_here(std::path::Path::new(&format!("x.{ext}"))), markdown, "{ext}"); }
+        for (ext, _, markdown) in fdl_core::doc_kind::LIBRARY_FILES { assert_eq!(super::opens_here(std::path::Path::new(&format!("x.{ext}"))), markdown, "{ext}"); }
     }
 }

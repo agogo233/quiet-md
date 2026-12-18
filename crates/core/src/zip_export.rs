@@ -13,7 +13,7 @@
 //! doesn't, UTF-8 names (flag 0x0800, so Finder and Explorer read Chinese ones), ZIP64 when an
 //! entry or the whole passes 4 GB. No dependency of its own: `flate2` deflates and sums.
 
-use crate::store::DocKind;
+use crate::doc_kind::DocKind;
 use crate::vfs::{KindExt as _, PathExt as _};
 use anyhow::{Context as _, Result};
 use std::collections::{BTreeMap, BTreeSet};
@@ -184,7 +184,7 @@ pub fn plan(top: &Path, folder: &Path) -> Result<Plan> {
     for rel in &files {
         let abs = folder.join(rel);
         let name = rel.rsplit('/').next().unwrap_or(rel);
-        let data = match crate::shown::kind_of_name(name) {
+        let data = match crate::doc_kind::kind_of_name(name) {
             Some((DocKind::Doc, true)) => markdown(&mut p, &abs, rel),
             Some((DocKind::Doc, false)) if name.to_ascii_lowercase().ends_with(".xml") => docxml(&mut p, &abs, rel),
             Some((DocKind::Board, _)) => board(&mut p, &abs, rel),
@@ -268,7 +268,7 @@ fn markdown_text(p: &mut Planner, text: &str, rel: &str) -> String {
             let dest = raw.strip_prefix('<').and_then(|d| d.strip_suffix('>')).unwrap_or(raw);
             // a link to a note stays a link; only a picture or another file is carried along
             let image = !c[1].is_empty();
-            if !image && (crate::shown::kind_of_name(&crate::paths::percent_decode(dest)).is_some() || dest.ends_with('/')) { continue }
+            if !image && (crate::doc_kind::kind_of_name(&crate::paths::percent_decode(dest)).is_some() || dest.ends_with('/')) { continue }
             if let Some(new) = p.markdown_src(dest, rel) { edits.push((m.range(), encode(&new))) }
         }
         for c in IMG.captures_iter(line) {

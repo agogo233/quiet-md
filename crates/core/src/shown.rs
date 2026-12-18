@@ -8,23 +8,10 @@
 //! (`Ignore`, the common subset of gitignore). Nothing else about a file is
 //! read, listed or written down.
 
-use crate::store::DocKind;
+use crate::doc_kind::DocKind;
 use crate::vfs::PathExt as _;
 use std::path::Path;
 
-/// The files a folder lists, by extension in any case: their kind, and whether Markdown.
-pub const LIBRARY_FILES: [(&str, DocKind, bool); 10] = [
-    ("xml", DocKind::Doc, false),
-    ("md", DocKind::Doc, true), ("markdown", DocKind::Doc, true), ("mdown", DocKind::Doc, true),
-    // MDX (Mintlify, Docusaurus, Nextra docs): Markdown whose JSX and `import` lines are kept as they are.
-    ("mdx", DocKind::Doc, true),
-    // An HTML page, read and never written (`html_page`, #438).
-    ("html", DocKind::Doc, false), ("htm", DocKind::Doc, false),
-    // An Obsidian Base: a folder's pages as a table, its views read and never written (`table::obsidian_base`, #498).
-    ("base", DocKind::Doc, false),
-    ("excalidraw", DocKind::Board, false),
-    ("sqlite", DocKind::Table, false),
-];
 
 /// Attachments a document shows in place: pictures, and a PDF's first page in 预览视图
 /// (src/editor/image.rs, src/editor/file.rs). A folder does not list them, but sync takes
@@ -45,11 +32,6 @@ pub fn is_picture(name: &str) -> bool {
     name.rsplit_once('.').filter(|(s, _)| !s.is_empty()).is_some_and(|(_, ext)| PICTURES.iter().any(|p| p.eq_ignore_ascii_case(ext)))
 }
 
-/// A file's kind and whether it is Markdown, by its name (`DocKind::of_name`).
-pub fn kind_of_name(name: &str) -> Option<(DocKind, bool)> {
-    let ext = name.rsplit_once('.').filter(|(s, _)| !s.is_empty())?.1;
-    LIBRARY_FILES.iter().find(|(e, ..)| e.eq_ignore_ascii_case(ext)).map(|&(_, k, md)| (k, md))
-}
 
 // ---------------------------------------------------------------- folders not gone into
 
@@ -220,7 +202,7 @@ fn glob(p: &[char], s: &[char]) -> bool {
 /// it would download it).
 pub fn ours(path: &Path, kind: DocKind, markdown: bool) -> bool {
     if markdown || kind == DocKind::Board || crate::vfs::is_dataless(path) { return true }
-    if kind == DocKind::Doc && path.file_name().is_some_and(|n| crate::store::read_only_name(&n.to_string_lossy())) { return true }
+    if kind == DocKind::Doc && path.file_name().is_some_and(|n| crate::doc_kind::read_only_name(&n.to_string_lossy())) { return true }
     match kind {
         DocKind::Doc => {
             use std::io::Read;
@@ -376,10 +358,10 @@ mod tests {
 
     #[test]
     fn the_one_list_of_extensions() {
-        assert_eq!(kind_of_name("周报.XML"), Some((DocKind::Doc, false)));
-        assert_eq!(kind_of_name("a.Markdown"), Some((DocKind::Doc, true)));
-        assert_eq!(kind_of_name("b.excalidraw"), Some((DocKind::Board, false)));
-        assert_eq!(kind_of_name("c.sqlite"), Some((DocKind::Table, false)));
-        for n in ["main.rs", ".md", "x.txt", "pic.png", "noext"] { assert_eq!(kind_of_name(n), None, "{n}"); }
+        assert_eq!(crate::doc_kind::kind_of_name("周报.XML"), Some((DocKind::Doc, false)));
+        assert_eq!(crate::doc_kind::kind_of_name("a.Markdown"), Some((DocKind::Doc, true)));
+        assert_eq!(crate::doc_kind::kind_of_name("b.excalidraw"), Some((DocKind::Board, false)));
+        assert_eq!(crate::doc_kind::kind_of_name("c.sqlite"), Some((DocKind::Table, false)));
+        for n in ["main.rs", ".md", "x.txt", "pic.png", "noext"] { assert_eq!(crate::doc_kind::kind_of_name(n), None, "{n}"); }
     }
 }

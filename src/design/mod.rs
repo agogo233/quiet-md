@@ -330,7 +330,7 @@ pub fn window_radius(window: &Window) -> f32 {
             }
         };
         // macOS 26 on: the system's glass is there (`NSGlassEffectView`, new in 26)
-        return read().unwrap_or_else(|| if crate::native_header::supported() { 16. } else { 10. });
+        return read().unwrap_or_else(|| if crate::platform::glass() { 16. } else { 10. });
     }
     #[cfg(target_os = "windows")]
     {

@@ -2257,7 +2257,7 @@ impl Editor {
             if !side && y > 90. {
                 // It fades out from where the finger left it.
                 lb.pull = (0., y);
-                crate::phone::haptic(crate::phone::Haptic::Light);
+                crate::platform::haptic(crate::platform::Haptic::Light);
                 self.close_lightbox(window, cx);
             } else if side && x.abs() > 70. {
                 self.lb_go(if x < 0. { 1 } else { -1 }, cx);

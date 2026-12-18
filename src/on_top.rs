@@ -15,7 +15,7 @@ pub const SUPPORTED: bool = cfg!(any(target_os = "macos", target_os = "windows")
 
 /// Float `window` above other apps' windows, or put it back among them.
 pub fn set(window: &Window, on: bool) {
-    let handle = crate::printing::parent_of(window);
+    let handle = crate::platform::handle_of(window);
     if handle == 0 { return }
     #[cfg(target_os = "macos")]
     unsafe {

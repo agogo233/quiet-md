@@ -149,3 +149,9 @@ pub fn gitignore(existing: &str) -> String {
     let end = lines[start..].iter().position(|l| l.trim_end().starts_with(GITIGNORE_END)).map_or(lines.len(), |i| start + i + 1);
     format!("{}{block}{}", lines[..start].concat(), lines[end..].concat())
 }
+
+/// Version of the on-disk layout, kept in `.quiet/format.json`. Bump it when
+/// a change would make older builds misread the library. 4: real folders,
+/// files named by title, internal data in `.quiet/`. 5: what the files
+/// cannot say split by device, `.quiet/meta/<device id>.json` (`meta.rs`).
+pub const FORMAT: u32 = 6;

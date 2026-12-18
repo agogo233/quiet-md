@@ -311,7 +311,7 @@ impl TestDir {
     /// `\\?\C:\…`, as the app's own `top_folders::canonical` gives it), still removed on drop.
     #[cfg_attr(target_family = "wasm", allow(unused_mut))]
     pub fn canonical(mut self) -> TestDir {
-        #[cfg(not(target_family = "wasm"))] if let Ok(p) = std::fs::canonicalize(&self.path) { self.path = crate::paths::plain(p); }
+        #[cfg(not(target_family = "wasm"))] if let Ok(p) = std::fs::canonicalize(&self.path) { self.path = plain(p); }
         self
     }
     pub fn path(&self) -> &Path { &self.path }
@@ -1008,4 +1008,9 @@ mod mem {
             remove_dir_all(r).unwrap();
         }
     }
+}
+
+/// A canonical path in its ordinary form: Windows' are `\\?\C:\…`.
+pub fn plain(path: std::path::PathBuf) -> std::path::PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")).filter(|p| !p.starts_with("UNC\\")) { Some(p) => std::path::PathBuf::from(p), None => path }
 }

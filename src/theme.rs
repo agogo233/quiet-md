@@ -477,7 +477,7 @@ impl Theme {
         // Liquid Glass stays bright over a light desktop even in the dark appearance (a washed grey
         // under light text): in the dark the sidebar lays a deep wash over it, so it reads as Finder's
         // and Notes' dark sidebars do and the desktop only colours it; in the light, none.
-        if crate::native_header::supported() { ca(craft::WINDOW, if dark() { 0.82 } else { 0. }) } else if crate::theme::glass() { ca(craft::WINDOW, 0.84) } else { ca(craft::WINDOW, 1.) }
+        if crate::platform::glass() { ca(craft::WINDOW, if dark() { 0.82 } else { 0. }) } else if crate::theme::glass() { ca(craft::WINDOW, 0.84) } else { ca(craft::WINDOW, 1.) }
     }
 
     /// Sidebar row label: text at 85%; dark: shadcn's `sidebar-foreground` (`foreground`), the
@@ -546,7 +546,7 @@ impl Theme {
 /// Module level on purpose — callers reach it as `theme::ui_font()`.
 pub fn ui_font() -> f32 {
     // Touch: the HIG's 17pt body, whatever the desktop size is set to.
-    if crate::design::touch() { return crate::phone::text(17.) }
+    if crate::design::touch() { return crate::platform::text(17.) }
     match crate::prefs::prefs().ui_font.as_str() { "small" => 12., "large" => 15., _ => 13. }
 }
 
@@ -680,13 +680,7 @@ pub const SIDEBAR_MIN_CONTENT: f32 = 540.0;
 // (app.quiet.md) fills the browser tab and an agent's side panel (`window.QUIET_MD_EMBED`) frames
 // none, so there its controls sit at the left as on Windows.
 /// Whether the window has traffic lights at its top left (macOS, and the web demo's drawn ones).
-pub fn traffic_lights() -> bool { cfg!(target_os = "macos") || (cfg!(target_family = "wasm") && !crate::cloud::web_client() && !embedded()) }
-fn embedded() -> bool {
-    #[cfg(target_family = "wasm")]
-    return crate::web::embedded();
-    #[cfg(not(target_family = "wasm"))]
-    return false;
-}
+pub fn traffic_lights() -> bool { cfg!(target_os = "macos") || (cfg!(target_family = "wasm") && !crate::platform::web_client() && !crate::platform::embedded()) }
 pub fn traffic_lights_w() -> f32 { if traffic_lights() { 92.0 } else { 12.0 } }
 
 /// (font size, line height, margin top, margin bottom) per block.

@@ -156,7 +156,7 @@ pub struct Commit {
     pub message: String,
     /// Encryption of the objects: `"none"` (room for end-to-end later, §17).
     pub enc: String,
-    /// The folder's `store::FORMAT` when it was made.
+    /// The folder's `library_paths::FORMAT` when it was made.
     pub format: u32,
     /// `<version>/<platform>` of the app that made it.
     pub app: String,
@@ -333,4 +333,15 @@ pub fn introduced<E>(new_tree: &str, old_tree: Option<&str>, fetch: &FetchTree<E
         }
     }
     Ok(())
+}
+
+/// One version of a file in a history (the cloud's, the local object store's).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileVersion {
+    pub commit: Sha,
+    /// None: removed in this commit.
+    pub sha: Option<Sha>,
+    pub size: u64,
+    pub time: u64,
+    pub device_name: String,
 }

@@ -803,7 +803,8 @@ read-only (macOS: locked) for other programs. `ls --json` says `locked`.
 quiet guide import [--in FOLDER] [--lang zh|en]
 
 The full guide for agents: addressing, every command, the script API,
-examples. It matches this quiet; the agent skill (npx skills add
+examples, and the pitfalls. Its first line is this quiet's version: it
+matches this quiet; the agent skill (npx skills add
 s1dashu/quiet-md) carries the same guide as its reference.
 
 `guide import` is Settings › About › Import the latest guide (设置 › 关于 ›

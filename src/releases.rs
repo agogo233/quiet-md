@@ -18,7 +18,7 @@ pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PAGE_SIZE: usize = 5;
 
 /// One release: its version, date (yyyy-mm-dd, may be empty), the library layout it writes
-/// (`store::FORMAT` at its tag; 0 when not given) and notes in the reader's language.
+/// (`library_paths::FORMAT` at its tag; 0 when not given) and notes in the reader's language.
 pub struct Release { pub version: &'static str, pub date: &'static str, pub format: u32, pub intro: Vec<&'static str>, pub items: Vec<Item>, pub outro: Vec<&'static str> }
 
 /// A point, the points under it, and the one line the update card shows for it (`card`, written
@@ -218,7 +218,7 @@ mod tests {
     fn this_release_has_notes_in_its_own_format() {
         let here = all_with(false).into_iter().find(|r| r.version == env!("CARGO_PKG_VERSION"));
         let here = here.expect("assets/releases has no notes for this version (scripts/release-notes.py)");
-        assert_eq!(here.format, crate::store::FORMAT);
+        assert_eq!(here.format, fdl_core::library_paths::FORMAT);
         // the update card shows each point by its one line: written in both languages (dist/notes-<version>.md)
         for zh in [true, false] {
             let here = all_with(zh).into_iter().find(|r| r.version == env!("CARGO_PKG_VERSION")).unwrap();

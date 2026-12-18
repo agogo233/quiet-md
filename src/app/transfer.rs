@@ -80,7 +80,7 @@ impl Workspace {
         let subs = self.sub_page_titles(id);
         let name = file_name(&doc);
         let path = save_path(&format!("{name}.pdf"), cx);
-        let view = printing::parent_of(window);
+        let view = crate::platform::handle_of(window);
         cx.spawn_in(window, async move |this, cx| {
             let Some(mut path) = path.await else { return };
             // The save panel lets the name lose its `.pdf`; add it back, but never
@@ -123,7 +123,7 @@ impl Workspace {
         let subs = self.sub_page_titles(id);
         let name = file_name(&doc);
         let html = crate::html::to_html(&doc, &crate::html::Options { sub_pages: &subs, style: crate::themes::active() });
-        let view = printing::parent_of(window);
+        let view = crate::platform::handle_of(window);
         self.show_toast_kind(ToastKind::Info, crate::l10n::text("文档打印中"), cx);
         cx.spawn_in(window, async move |this, cx| {
             let res = printing::run(html, name, Job::Print, view, cx).await;

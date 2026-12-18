@@ -57,7 +57,7 @@ impl Place {
     pub fn save(&self, key: &str, m: &Mirror) -> Result<()> {
         let d = self.folder(key);
         crate::vfs::create_dir_all(&d)?;
-        crate::store::write_atomic(&d.join("mirror.json"), &serde_json::to_vec_pretty(m)?)
+        crate::disk::write_atomic(&d.join("mirror.json"), &serde_json::to_vec_pretty(m)?)
     }
 
     /// Stop mirroring `key`: its settings, local repository and token go; the remote is left as it is.
@@ -82,7 +82,7 @@ impl Place {
         if let Some(e) = self.entry(url) && e.set_password(token).is_ok() { return Ok(()) }
         let p = self.token_file(url);
         if let Some(d) = p.parent() { crate::vfs::create_dir_all(d)?; }
-        crate::store::write_atomic(&p, token.as_bytes())?;
+        crate::disk::write_atomic(&p, token.as_bytes())?;
         #[cfg(unix)]
         { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)); }
         Ok(())

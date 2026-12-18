@@ -145,7 +145,7 @@ pub(super) fn scan_observing(root: &Path, ours: &mut dyn FnMut(&str, &Path, DocK
             if let Some(real) = name.strip_prefix('.').and_then(|n| n.strip_suffix(".icloud")) {
                 // Not downloaded: taken by its name, as reading it would download it.
                 let child = join_rel(rel, real);
-                if crate::store::DocKind::of_name(real).is_some() && !crate::shown::ignored(rules, &child, false) { out.pending.push(child); shows = true; }
+                if crate::doc_kind::DocKind::of_name(real).is_some() && !crate::shown::ignored(rules, &child, false) { out.pending.push(child); shows = true; }
                 continue;
             }
             if name.starts_with('.') { continue; }
@@ -157,10 +157,10 @@ pub(super) fn scan_observing(root: &Path, ours: &mut dyn FnMut(&str, &Path, DocK
                     (true, _) => { out.dirs.push(child); shows = true; }
                     (false, p) => { pictured |= p; out.empty.push(child); }
                 }
-            } else if kind.fs_is_file() && let Some((k, md)) = crate::store::DocKind::of_name(&name) && !stem_of(&name).is_empty() {
+            } else if kind.fs_is_file() && let Some((k, md)) = crate::doc_kind::DocKind::of_name(&name) && !stem_of(&name).is_empty() {
                 if crate::shown::ignored(rules, &child, false) || !ours(&child, &dir.join(&name), k, md) { out.left.push(child); }
                 else { out.docs.push(child); shows = true; }
-            } else if kind.is_symlink() && let Some((k, md)) = crate::store::DocKind::of_name(&name) && !stem_of(&name).is_empty() && !dir.join(&name).fs_is_dir() {
+            } else if kind.is_symlink() && let Some((k, md)) = crate::doc_kind::DocKind::of_name(&name) && !stem_of(&name).is_empty() && !dir.join(&name).fs_is_dir() {
                 // A link to a file (`links`): listed as that file, and still when the file is gone.
                 let path = dir.join(&name);
                 if crate::shown::ignored(rules, &child, false) || path.fs_exists() && !ours(&child, &path, k, md) { out.left.push(child); }
@@ -191,11 +191,6 @@ pub(super) fn download(path: &Path) {
     let _ = std::process::Command::new("/usr/bin/brctl").arg("download").arg(path).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
 }
 
-/// The iCloud placeholder that stands for `path` while it is not downloaded.
-pub(super) fn placeholder(path: &Path) -> Option<PathBuf> {
-    let name = path.file_name()?.to_str()?;
-    Some(path.with_file_name(format!(".{name}.icloud")))
-}
 
 /// Visit every inline object of a document, titles of tables' cells included.
 pub(super) fn each_inline(doc: &mut Document, f: &mut dyn FnMut(&mut crate::model::Inline)) {

@@ -61,7 +61,7 @@
   - `quiet run`：沙箱，60 秒超时，512MB 内存。整个脚本是一次事务。
   - 脚本的 `lib` API 和命令一一对应。
 - **给 Agent：**
-  - 配套 skill 在仓库根的 `skills/quiet-md/`（`SKILL.md` 加 `references/guide.md`），用社区通用的 skills CLI 安装：`npx skills add s1dashu/quiet-md`（Claude Code 装到 `~/.claude/skills/`，Codex 装到 `~/.agents/skills/`）。`references/guide.md` 也编进二进制，`quiet guide` 输出它，是唯一来源；原来的 `quiet skill install` 删掉了。SKILL.md 先教 Agent 检查和安装 CLI（见下面「分发」），再教用法，不提 MCP。只有一个 skill，不按功能拆分：触发描述覆盖「笔记、笔记库、周报、待办」等说法，正文是核心用法和在别人库里干活的规矩（先读后写、少改多加、批量改先 dry-run、写完告诉用户改了哪些路径、改错用 history 撤销）。
+  - 配套 skill 在仓库根的 `skills/quiet-md/`（`SKILL.md` 加 `references/guide.md`），用社区通用的 skills CLI 安装：`npx skills add s1dashu/quiet-md`（Claude Code 装到 `~/.claude/skills/`，Codex 装到 `~/.agents/skills/`）。`references/guide.md` 也编进二进制，`quiet guide` 输出它，是唯一来源；原来的 `quiet skill install` 删掉了。SKILL.md 是薄入口（2026-12-18 起）：触发描述、检查和安装 CLI（见下面「分发」）、「先运行 `quiet skill`，照它做」，和几条最要紧的规矩；命令、注意事项、在别人库里干活的规矩都在 `references/guide.md`，由本机 quiet 输出（第一行是它的版本号），所以永远和装着的 quiet 一致。SKILL.md 写明需要 quiet 0.2.13 或更新。插件（Codex、Claude）不带技能文件，MCP 的 instructions 先调 `quiet skill`；`launch.sh` 发现本机 quiet 比插件需要的旧，在 stderr 提示更新 Quiet。只有一个 skill，不按功能拆分，不提 MCP。
   - `quiet guide`（完整指南，`quiet skill` 是它的别名）和 `quiet help CMD`
   - `quiet mcp`（两个工具）
 - **和应用共存：**

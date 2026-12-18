@@ -1,6 +1,7 @@
 // The privacy policy and terms of service (docs/design/cloud-sync.md §11).
 // The privacy policy is final (encryption in transit and at rest — 传输加密和存储加密 — the TLS versions checked in
-// Cloudflare 12-18: edge minimum TLS 1.0 by default, TLS 1.3 on; the apps' rustls speaks 1.2 and 1.3 only; the
+// Cloudflare 12-18: quiet.md's edge minimum raised from 1.0 to TLS 1.2, TLS 1.3 on, openssl's 1.1 refused with
+// protocol_version; the apps' rustls speaks 1.2 and 1.3 only; the
 // encryption of 0.2.8–0.2.13 retired in 0.2.14: docs/design/cloud-e2ee-removal.md); the terms are still a draft:
 // their wording needs the maintainer's review, contact addresses included.
 
@@ -14,7 +15,7 @@ export const PRIVACY = `
 <h2>How your files are protected</h2>
 <p>Quiet sync protects your folders with encryption in transit and encryption at rest.</p>
 <ul>
-  <li><strong>Encryption in transit:</strong> everything between your devices and the service (api.quiet.md, app.quiet.md) travels over HTTPS. The Quiet apps connect only with TLS 1.2 or TLS 1.3; the service offers TLS 1.3.</li>
+  <li><strong>Encryption in transit:</strong> everything between your devices and the service (api.quiet.md, app.quiet.md) travels over HTTPS. The service accepts only TLS 1.2 and above (TLS 1.3 where your device supports it), and the Quiet apps connect only with TLS 1.2 or TLS 1.3.</li>
   <li><strong>Encryption at rest:</strong> your files are stored in Cloudflare R2, your account and the folders' index in Cloudflare D1, and each folder's history in Cloudflare Durable Objects, all encrypted on disk by Cloudflare (AES-256).</li>
 </ul>
 <p>The service can read what you sync: that is what lets it export your folders, show their history on the web and keep them for you if you lose every device. We look at your files' contents only when you ask us to (for example, to help with a problem you report) or when the law requires it.</p>
@@ -73,7 +74,7 @@ export const PRIVACY = `
 <h2>文件怎么保护</h2>
 <p>Quiet 同步用传输加密和存储加密保护你的文件夹。</p>
 <ul>
-  <li><strong>传输加密：</strong>你的设备和服务器（api.quiet.md、app.quiet.md）之间的所有数据都经 HTTPS 传输。Quiet 应用只用 TLS 1.2 或 TLS 1.3 连接，服务器支持 TLS 1.3。</li>
+  <li><strong>传输加密：</strong>你的设备和服务器（api.quiet.md、app.quiet.md）之间的所有数据都经 HTTPS 传输。服务器只接受 TLS 1.2 及以上（设备支持时用 TLS 1.3），Quiet 应用也只用 TLS 1.2 或 TLS 1.3 连接。</li>
   <li><strong>存储加密：</strong>文件存在 Cloudflare R2，账号和文件夹索引存在 Cloudflare D1，每个文件夹的历史存在 Cloudflare Durable Objects，三者都由 Cloudflare 在磁盘上加密存储（AES-256）。</li>
 </ul>
 <p>服务器能读取你同步的内容，所以才能导出你的文件夹、在网页上显示历史版本，并在你所有设备都丢了时替你保管。只有你要求时（比如帮你排查你报告的问题），或法律要求时，我们才会查看文件内容。</p>

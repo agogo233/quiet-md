@@ -891,8 +891,8 @@ impl Workspace {
         let mut main = vec![item(Some(Page::General), cx), item(Some(Page::Appearance), cx), item(Some(Page::Editing), cx)];
         // iOS: the account (space, sign out) has its page here too, besides the sidebar's account row.
         // A phone's browser: 同步 is where it signs in (src/sidebar.rs), and 网络与隐私 is the web's too.
-        if crate::cloud::sync_first() || crate::cloud::web_client() { main.push(item(Some(Page::Sync), cx)); }
-        if crate::cloud::web_client() { main.push(item(Some(Page::Privacy), cx)); }
+        if crate::cloud::sync_first() || crate::platform::web_client() { main.push(item(Some(Page::Sync), cx)); }
+        if crate::platform::web_client() { main.push(item(Some(Page::Privacy), cx)); }
         let more = vec![item(None, cx), item(Some(Page::Changelog), cx), item(Some(Page::About), cx)];
         div().flex_1().min_w_0().h_full().flex().flex_col().bg(Theme::bg_body()).text_color(Theme::text()).font_family(theme::ui_family())
             .child(div().h(px(crate::design::HEADER_H)).flex_none().flex().items_center().title_bar()

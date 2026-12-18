@@ -176,7 +176,7 @@ mod tests {
         let inside = |e: &&Entry| e.meta.rel.starts_with(&format!("{rel}/"));
         let docs: Vec<&Entry> = list.iter().filter(inside).filter(|e| e.meta.folder.is_none()).collect();
         let bundle = bundle(chinese);
-        assert_eq!(docs.len(), bundle.iter().filter(|(n, _)| !n.starts_with('.') && crate::store::DocKind::of_name(n).is_some()).count());
+        assert_eq!(docs.len(), bundle.iter().filter(|(n, _)| !n.starts_with('.') && crate::doc_kind::DocKind::of_name(n).is_some()).count());
         // The new folder's own order is the bundle's top level: Welcome, then the folders.
         let mut kids: Vec<&Entry> = list.iter().filter(|e| e.meta.parent.as_deref() == Some(folder)).collect();
         kids.sort_by_key(|e| e.meta.order);
@@ -190,7 +190,7 @@ mod tests {
         let mut pics = 0;
         for e in &docs {
             let path = s.file_path(&e.id).unwrap();
-            let text = if e.meta.kind == crate::store::DocKind::Table { String::new() } else { crate::vfs::read_to_string(&path).unwrap() };
+            let text = if e.meta.kind == crate::doc_kind::DocKind::Table { String::new() } else { crate::vfs::read_to_string(&path).unwrap() };
             // Every picture, attachment and cover it names, where it says.
             for part in text.split("\".assets/").skip(1) {
                 let end = part.find('"').unwrap();
@@ -201,7 +201,7 @@ mod tests {
             }
             // The 数据库's 笔记 cells: a guide in this folder.
             #[cfg(not(target_family = "wasm"))]
-            if e.meta.kind == crate::store::DocKind::Table {
+            if e.meta.kind == crate::doc_kind::DocKind::Table {
                 use crate::table::{field, FieldType, Value};
                 let base = crate::table::sqlite::load(&path).unwrap();
                 for t in &base.tables { for f in t.fields.iter().filter(|f| f.ty == FieldType::Note) { for r in &t.records {

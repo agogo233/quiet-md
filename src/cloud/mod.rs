@@ -45,7 +45,8 @@ impl Provider {
     pub fn id(self) -> &'static str { match self { Provider::Google => "google", Provider::Apple => "apple", Provider::Email => "email" } }
 }
 
-use fdl_core::remote::cloud::api::{FileVersion, Library, Usage};
+use fdl_core::object_model::FileVersion;
+use fdl_core::remote::cloud::api::{Library, Usage};
 use fdl_core::remote::cloud::conflict::Conflict;
 use fdl_core::remote::cloud::status::*;
 use gpui::{App, AppContext as _, BorrowAppContext as _, Global, Task};
@@ -87,7 +88,7 @@ impl Global for Cloud {}
 pub fn init(cx: &mut App) {
     let fake = std::env::var("QUIET_CLOUD_FAKE").ok();
     let status = fake.as_deref().map(fake_status).unwrap_or_default();
-    let off = cfg!(target_family = "wasm") && !web_client();
+    let off = cfg!(target_family = "wasm") && !crate::platform::web_client();
     cx.set_global(Cloud { status, fake: fake.is_some(), conflicts: HashMap::new(), conflicted: Default::default(), off, view: Default::default(), pairs: Default::default() });
     if fake.is_none() && !off { backend::init(cx) }
 }
@@ -119,14 +120,6 @@ pub fn selfhost_entries() -> bool {
         if q.contains("selfhost=1") { let _ = s.remove_item("quiet.selfhost"); }
         s.get_item("quiet.selfhost").ok().flatten().as_deref() != Some("0")
     }
-}
-
-/// The page is app.quiet.md's web client (always false on the desktop).
-pub fn web_client() -> bool {
-    #[cfg(target_family = "wasm")]
-    return web::active();
-    #[cfg(not(target_family = "wasm"))]
-    false
 }
 
 /// Runs the backend's action (the desktop's runtime, or the web client's worker) unless the

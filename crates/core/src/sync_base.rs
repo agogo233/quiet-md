@@ -15,7 +15,7 @@
 //! keeps the case it was last recorded with.
 
 use crate::hash::blob_sha;
-use crate::store::write_atomic;
+use crate::disk::write_atomic;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};

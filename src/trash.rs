@@ -64,7 +64,8 @@ pub(crate) fn empty_state(illus: &'static str, text: &'static str) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{RowIcon, TrashEntry, row_icon};
-    use crate::store::{DocKind, Meta};
+    use crate::doc_kind::DocKind;
+    use crate::store::Meta;
 
     fn entry(meta: Meta, icon: Option<&str>) -> TrashEntry {
         TrashEntry { id: "x".into(), title: "t".into(), icon: icon.map(Into::into), deleted: 0, parent: None, meta }

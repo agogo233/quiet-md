@@ -80,7 +80,7 @@ by `scripts/publish-web-panel.sh` to download.quiet.md, whenever the panel shoul
 - `web-panel/<channel>.json` and its `.minisig`: which build `quiet` takes (cached 5 minutes). The channel is
   `a<API>-f<FORMAT>`: `API` in `crates/cli/src/panel/mod.rs` (what the web build and this server agree on: the
   routes below, `/boot`, the page's globals; raise it when an older side would misread the newer) and the
-  library format, `store::FORMAT`. A build must work with every `quiet` of its channel; a `quiet` takes the
+  library format, `library_paths::FORMAT`. A build must work with every `quiet` of its channel; a `quiet` takes the
   newest build of its own, so the panel improves without a release, and a release that raises either number
   needs a build published first (`scripts/publish-downloads.sh` refuses to go on without one). The list
   (`web/manifest.py`) gives `channel`, `build`, `version`, `commit`, `files` (path → SHA-256; plain relative

@@ -198,7 +198,7 @@ impl Workspace {
         let lede = Self::email_lede(l);
         let (body, actions) = self.email_body(true, window, cx);
         Some(div().w(px(col)).flex().flex_col().items_center().gap(px(16.))
-            .child(div().w_full().text_center().text_size(px(crate::phone::text(15.))).line_height(px(crate::phone::text(21.))).text_color(color::muted_foreground()).child(crate::ui::ui_para(SharedString::from(lede))))
+            .child(div().w_full().text_center().text_size(px(crate::platform::text(15.))).line_height(px(crate::platform::text(21.))).text_color(color::muted_foreground()).child(crate::ui::ui_para(SharedString::from(lede))))
             .child(body).child(actions))
     }
 }

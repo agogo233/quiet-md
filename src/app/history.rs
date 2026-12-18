@@ -234,7 +234,7 @@ impl Workspace {
         }
     }
 
-    fn is_table(&self, id: &str) -> bool { self.entries.iter().any(|e| e.id == id && e.meta.kind == crate::store::DocKind::Table) }
+    fn is_table(&self, id: &str) -> bool { self.entries.iter().any(|e| e.id == id && e.meta.kind == crate::doc_kind::DocKind::Table) }
 
     pub fn restore_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, name)) = self.history.as_ref().and_then(|h| h.selected.clone().map(|n| (h.id.clone(), n))) else { return };
@@ -455,7 +455,7 @@ impl Workspace {
                 Row::Cloud(c) => {
                     let name = r.name();
                     let on = selected.as_deref() == Some(name.as_str());
-                    let who = h.authors.get(&c.commit).map(|a| writers_named(&a.0)).unwrap_or_else(|| if c.device_name == fdl_core::store::device().label() { crate::l10n::tr("你", "You").to_string() } else { crate::localized_format!("云端 · {}", "Cloud · {}", c.device_name).to_string() });
+                    let who = h.authors.get(&c.commit).map(|a| writers_named(&a.0)).unwrap_or_else(|| if c.device_name == fdl_core::device::device().label() { crate::l10n::tr("你", "You").to_string() } else { crate::localized_format!("云端 · {}", "Cloud · {}", c.device_name).to_string() });
                     // The newest of a round saved more than once heads it; the rest, opened, sit under it.
                     let n = if member { 1 } else { run(i) };
                     let head = rounds[i].clone().filter(|_| n > 1);

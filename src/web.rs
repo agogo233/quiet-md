@@ -9,7 +9,7 @@
 use crate::*;
 use std::borrow::Cow;
 use wasm_bindgen::JsCast;
-use wasm_bindgen_futures::JsFuture;
+use crate::platform::{asset_url, fetch};
 
 /// Fonts next to the page, in `fonts/`: what the first screen draws with
 /// (web/index.html and web/cloud.html preload these, alongside the wasm)…
@@ -18,24 +18,6 @@ const FONTS: &[&str] = &["Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBol
 /// …and the rest, fetched once the window is up (text in them is laid out again as they arrive);
 /// Arabic too, which no other font here has (العربية in the language list).
 const LATER_FONTS: &[&str] = &["Inter-Italic.ttf", "Inter-MediumItalic.ttf", "Inter-SemiBoldItalic.ttf", "Inter-BoldItalic.ttf", "JetBrainsMono-Italic.ttf", "JetBrainsMono-Bold.ttf", "NotoSansArabic-Regular.ttf"];
-
-/// Where a file the build puts beside the page is: the web client's are renamed by content
-/// (web/build-cloud.sh lists them in `window.QUIET_ASSETS`, from its boot script), the
-/// demo's keep their names.
-pub(crate) fn asset_url(name: &str) -> String {
-    web_sys::window().and_then(|w| js_sys::Reflect::get(&w, &"QUIET_ASSETS".into()).ok()).filter(|m| m.is_object())
-        .and_then(|m| js_sys::Reflect::get(&m, &name.into()).ok()).and_then(|v| v.as_string()).unwrap_or_else(|| name.to_string())
-}
-
-pub(crate) async fn fetch(url: &str) -> Result<Vec<u8>, String> {
-    if !fdl_core::remote::allowed() { return Err("networking is off".into()) }
-    let window = web_sys::window().ok_or("no window")?;
-    let resp: web_sys::Response = JsFuture::from(window.fetch_with_str(url)).await
-        .map_err(|e| format!("{url}: {e:?}"))?.dyn_into().map_err(|_| format!("{url}: not a response"))?;
-    if !resp.ok() { return Err(format!("{url}: HTTP {}", resp.status())) }
-    let buf = JsFuture::from(resp.array_buffer().map_err(|e| format!("{e:?}"))?).await.map_err(|e| format!("{url}: {e:?}"))?;
-    Ok(js_sys::Uint8Array::new(&buf).to_vec())
-}
 
 /// `?lib=<name>` picks `libraries/<name>.qmdb`; the page can also set
 /// `window.QUIET_MD_LIBRARY`.
@@ -178,13 +160,6 @@ fn snap_tick(cx: &mut App) {
 /// Set when a lazy fetch settled: the windows redraw the picture, or its missing state.
 static ARRIVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Whether the page embeds the app without a window frame (an agent's side panel sets
-/// `window.QUIET_MD_EMBED`): no traffic lights to leave room for.
-pub fn embedded() -> bool {
-    thread_local! { static EMBED: bool = web_sys::window().and_then(|w| js_sys::Reflect::get(&w, &"QUIET_MD_EMBED".into()).ok()).is_some_and(|v| v.is_truthy()); }
-    EMBED.with(|e| *e)
-}
-
 fn status(text: &str) {
     if let Some(el) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("status")) { el.set_text_content(Some(text)); }
 }
@@ -205,7 +180,7 @@ pub fn main() {
     settings::install();
     gpui_platform::web_init();
     // The web client's page has its skeleton (web/boot.js) and says nothing over it.
-    if crate::cloud::web_client() { return cloud_main() }
+    if crate::platform::web_client() { return cloud_main() }
     status("Loading…");
     // In an agent's panel: the user's own library, from the local server (web_panel.rs).
     if let Some((origin, token)) = crate::web_panel::config() {
@@ -363,7 +338,7 @@ pub fn show_file(path: &std::path::Path, save: Option<&str>) {
         let bytes = match now {
             Some(b) => Ok(b),
             None => match fdl_core::vfs::lazy_url(&path) {
-                Some(url) if crate::cloud::web_client() => crate::cloud::web::read_kept(&url).await,
+                Some(url) if crate::platform::web_client() => crate::cloud::web::read_kept(&url).await,
                 Some(url) => fetch(&url).await,
                 None => Err(format!("{}: not here", path.display())),
             },
@@ -444,7 +419,7 @@ fn run(fonts: Vec<Cow<'static, [u8]>>) {
             if DRAWN.load(std::sync::atomic::Ordering::Relaxed) { skeleton_off() }
             if ARRIVED.swap(false, std::sync::atomic::Ordering::Relaxed) | crate::web_panel::CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed) { cx.update(|cx| cx.refresh_windows()) }
             save_tick();
-            if crate::cloud::web_client() { cx.update(crate::cloud::web::pump); cx.update(snap_tick); cx.update(crate::web_state::tick); }
+            if crate::platform::web_client() { cx.update(crate::cloud::web::pump); cx.update(snap_tick); cx.update(crate::web_state::tick); }
         }).detach();
         // italics and the rest of the monospace family: after the first frame
         cx.spawn(async |cx| {

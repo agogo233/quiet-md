@@ -86,7 +86,8 @@ quiet --version
 quiet ls
 ```
 
-`quiet ls` lists the folders Quiet has open. If it says there are none,
+`quiet ls` lists the folders Quiet has open. `quiet skill` prints the full
+guide for the installed `quiet` (the skill's SKILL.md only points you to it). If it says there are none,
 the user can name the folder their notes are in and `quiet folders add PATH`
 puts it in Quiet's sidebar. Then tell the user it is installed, and that a
 new session picks up the skill.

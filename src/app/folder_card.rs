@@ -259,7 +259,7 @@ impl Workspace {
         d.started = true;
         d.touch = true;
         log::info!("touch: card {id} picked up at {at:?}");
-        crate::phone::haptic(crate::phone::Haptic::Medium);
+        crate::platform::haptic(crate::platform::Haptic::Medium);
         self.row_menu = None;
         cx.notify();
         true
@@ -386,14 +386,14 @@ impl Workspace {
         d.at = at;
         if let Some(t) = target { d.target = t; }
         if up.as_ref() != d.up.as_ref().map(|u| &u.0) {
-            if up.is_some() { crate::phone::haptic(crate::phone::Haptic::Light); }
+            if up.is_some() { crate::platform::haptic(crate::platform::Haptic::Light); }
             d.up = up.map(|k| (k, Instant::now()));
         }
         if over != d.over {
             // The folder notices: a small dip as its mouth opens.
             if let Some(f) = over.as_ref().and_then(|k| self.folder_page.folders.fx.get_mut(k)) { f.dip.v -= 1.6; }
             // Touch: a tick as the card snaps to a folder, and the wait before it opens starts.
-            if over.is_some() { crate::phone::haptic(crate::phone::Haptic::Light); }
+            if over.is_some() { crate::platform::haptic(crate::platform::Haptic::Light); }
             d.dwell = over.clone().filter(|_| d.touch).map(|k| (k, Instant::now()));
             d.over = over;
         }
@@ -453,7 +453,7 @@ impl Workspace {
             self.folder_page.folders.drag = None;
             let parent = self.entries.iter().find(|e| e.id == id).and_then(|e| e.meta.parent.clone());
             if parent.as_deref() != Some(into.as_str()) {
-                crate::phone::haptic(crate::phone::Haptic::Medium);
+                crate::platform::haptic(crate::platform::Haptic::Medium);
                 self.move_into_folder(&id, &into, cx);
             }
             cx.notify();
@@ -495,7 +495,7 @@ impl Workspace {
         if left > 0. { window.request_animation_frame(); return; }
         log::info!("touch: card held over folder {folder}: opening it");
         if let Some(f) = self.folder_page.folders.fx.get_mut(&folder) { f.dip.v += 4.; }
-        crate::phone::haptic(crate::phone::Haptic::Medium);
+        crate::platform::haptic(crate::platform::Haptic::Medium);
         // The ways up are drawn again for the page opened: the one held now goes a level further.
         self.folder_page.folders.ups.borrow_mut().clear();
         let opened = if self.phone_nav_back_to(&folder) { self.go_back(window, cx); true } else { self.open_folder(&folder, window, cx) };

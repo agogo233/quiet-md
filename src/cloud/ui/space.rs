@@ -80,7 +80,7 @@ impl Ask {
                 if super::page::phone_like() { tr("这台设备上的文件夹都停止同步。文件留在这台设备上，云端那份也不会删除。账号保持登录，再打开就从停下的地方接着同步。", "Every folder on this device stops syncing. The files stay here, and the copies in the cloud aren’t deleted. You stay signed in, so turning it back on carries on where it stopped.") }
                 else { tr("这台电脑上的文件夹都停止同步。文件留在这台电脑上，云端那份也不会删除。账号保持登录，再打开就从停下的地方接着同步。", "Every folder on this computer stops syncing. The files stay here, and the copies in the cloud aren’t deleted. You stay signed in, so turning it back on carries on where it stopped.") }.to_string(),
                 tr("关闭云同步", "Turn Off"), false),
-            Ask::Unsync { name, .. } if crate::cloud::web_client() => (
+            Ask::Unsync { name, .. } if crate::platform::web_client() => (
                 crate::localized_format!("取消同步「{}」？", "Stop syncing “{}”?", name),
                 tr("这个浏览器里的副本会移除；云端的文件夹不受影响，以后可以再打开。", "The copy in this browser is removed; the folder in the cloud stays as it is, and you can open it again later.").to_string(),
                 tr("取消同步", "Stop Syncing"), false),
@@ -127,7 +127,7 @@ pub fn display_name(path: &str) -> String {
         Some((pre, rest)) if in_assets && pre.len() >= 6 && pre.chars().all(|c| c.is_ascii_hexdigit()) && !rest.is_empty() => rest,
         _ => name,
     };
-    match fdl_core::shown::kind_of_name(name) { Some(_) if !in_assets => name.rsplit_once('.').map_or(name, |(s, _)| s).to_string(), _ => name.to_string() }
+    match fdl_core::doc_kind::kind_of_name(name) { Some(_) if !in_assets => name.rsplit_once('.').map_or(name, |(s, _)| s).to_string(), _ => name.to_string() }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -328,7 +328,7 @@ pub fn space(v: &SpaceView, s: &CloudStatus, on: &OnAct) -> Vec<Div> {
 fn here<'a>(s: &'a CloudStatus, id: &str) -> Option<&'a FolderSync> { s.folders.iter().find(|f| f.library.as_deref() == Some(id)) }
 
 /// The web has no files of its own to look in; a phone and a computer do.
-fn local() -> bool { !crate::cloud::web_client() }
+fn local() -> bool { !crate::platform::web_client() }
 
 /// 快速释放: what frees space now, the most first, each with how much and one button.
 fn quick(v: &SpaceView, sp: &fdl_core::remote::cloud::api::Space, s: &CloudStatus, on: &OnAct) -> Div {

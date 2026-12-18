@@ -55,10 +55,15 @@ mod devtools;
 #[cfg(not(feature = "devtools"))]
 mod devtools {
     pub static RENDER_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    pub fn scripted() -> bool { crate::selftest::active() }
+    pub fn scripted() -> bool { selftest_phase().is_some() }
+    pub const SELFTEST_PHASE_ENV: &str = "QUIET_MD_SELF_TEST";
+    pub fn selftest_phase() -> Option<u8> {
+        static PHASE: std::sync::OnceLock<Option<u8>> = std::sync::OnceLock::new();
+        *PHASE.get_or_init(|| std::env::var(SELFTEST_PHASE_ENV).ok().and_then(|p| p.parse().ok()).filter(|p| (1..=2).contains(p)))
+    }
     pub fn mark(_: &str) {}
+    pub fn set_driver(_: fn(&mut gpui::Window, &mut gpui::App)) {}
     pub fn start(_: &mut gpui::Window, _: &mut gpui::App) {}
-    pub fn opened(_: &mut gpui::Window, _: &mut gpui::App) {}
     pub fn parked(options: gpui::WindowOptions, _: &gpui::App) -> gpui::WindowOptions { options }
     pub fn take_pick() -> Option<Vec<std::path::PathBuf>> { None }
     pub fn file_drag() -> bool { false }
@@ -66,7 +71,6 @@ mod devtools {
     pub fn row_probe(_: impl Into<gpui::SharedString>) -> Option<gpui::AnyElement> { None }
     pub fn anchor_probe(_: impl Into<gpui::SharedString>) -> Option<gpui::AnyElement> { None }
     pub fn frame_begin() {}
-    pub fn frame_probe() -> Option<gpui::AnyElement> { None }
     pub fn span(_: &'static str) -> Option<()> { None }
     pub fn parks() -> bool { false }
     pub fn hide_cursor(cx: &mut gpui::App) { cx.hide_cursor_until_mouse_moves(); }
@@ -118,6 +122,8 @@ mod comments_page;
 mod tasks_page;
 mod assets_page;
 mod phone;
+mod platform;
+mod curl;
 mod phone_nav;
 mod siyuan;
 #[cfg(not(target_family = "wasm"))]
@@ -196,7 +202,7 @@ mod web_state;
 #[cfg(target_family = "wasm")]
 mod web_panel;
 
-use fdl_core::{docxml, lang, markdown, model, palette, paste, store, time, whiteboard};
+use fdl_core::{device, doc_kind, docxml, lang, markdown, model, palette, paste, store, time, whiteboard};
 
 use gpui::*;
 
@@ -297,6 +303,7 @@ fn start(existed: bool, scripted: bool, background: bool, opening: impl FnOnce()
     cloud::init(cx);
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     if !scripted { agent_connect::prefetch_panel_web(); }
+    devtools::set_driver(app::devtools::start);
     devtools::before_windows();
     // Started at login (autostart, #486): no window, only the tray icon or the Dock, unless something
     // needs saying (the library couldn't be made) or there is nowhere else to find it (no tray).
@@ -316,7 +323,7 @@ fn start(existed: bool, scripted: bool, background: bool, opening: impl FnOnce()
     app::local_folders::follow_folder_list(cx);
     // In an agent's panel: what the page asks for and what the host is told (agent_panel.rs).
     #[cfg(target_family = "wasm")]
-    if agent_panel::embedded() { agent_panel::start(cx); }
+    if platform::embedded() { agent_panel::start(cx); }
 }
 
 /// Fonts, keys, preferences and theme: the same for the desktop and the web build.
@@ -373,6 +380,8 @@ fn main() {
     // `--self-test`: runs the built-in release checks in launches of its own.
     if let Some(code) = selftest::command() { std::process::exit(code) }
     logging::init();
+    // A structured record of a panic too (and the handlers for crashes that are not panics).
+    crash::install();
     hotpatch::start();
     // the design system's 组件库 panel alone: no library, no main window (src/gallery)
     if gallery::wanted() { return gallery::run(); }
@@ -401,7 +410,7 @@ fn main() {
     store::set_ubiquity_probe(import_sources::ubiquitous);
     // Other devices' conflict notes name this one "iPhone" / "iPad", not "iOS 15df".
     #[cfg(target_os = "ios")]
-    if let Some(m) = ios_auth::device_model() { store::set_device_name(&m) }
+    if let Some(m) = ios_auth::device_model() { device::set_device_name(&m) }
     let root = store::Store::legacy_dir();
     let fixed = std::env::var_os("QUIET_MD_HOME").is_some();
     logging::write(&format!("library {}", root.display()));

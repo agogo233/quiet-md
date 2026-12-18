@@ -15,6 +15,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use crate::time::now;
+use crate::app_dirs::{library_key, local_base, local_data_dir};
+use crate::device::{Device, device};
+use crate::disk::{Flush, hold_dataless, in_cloud, not_written, placeholder_only, reread, sync_file, unhold, write_atomic, write_atomic_then, write_atomic_with, write_cache};
+#[cfg(test)]
+use crate::disk::SYNCED_WRITES;
+use crate::doc_kind::{DocKind, read_only_name};
+use crate::library_paths::FORMAT;
+use crate::links;
 use web_time::UNIX_EPOCH;
 mod file_history;
 pub use file_history::{FileState, FileDelta, FileChanges};
@@ -26,7 +34,7 @@ pub use shape::FolderShape;
 use layout::{parent_rel, base_name, stem_of, join_rel};
 mod migrate;
 mod meta;
-pub use meta::{Device, DeviceInfo, device, set_device_name, set_device_platform, origins};
+pub use meta::{DeviceInfo, origins};
 pub use migrate::{MigrationState, ConsentReason, DeviceHint, MigrationReport, RestoreReport, SyncService, sync_of, sync_drive, set_ubiquity_probe};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -164,41 +172,6 @@ impl Meta {
     pub(crate) fn take_star(&mut self) { if self.starred > 0 { if !self.pinned { self.pinned_at = self.starred; } self.pinned = true; self.starred = 0; } }
 }
 
-/// What a library file holds. Whatever is not a document still lives in the
-/// tree like one (index, folders, moves, 回收站); it has its own file format
-/// and editor. The kind follows from the extension, the one place below.
-#[derive(Default, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
-#[serde(rename_all = "lowercase")]
-pub enum DocKind {
-    #[default]
-    Doc,
-    /// 画板: a `.excalidraw` file (Excalidraw's own JSON).
-    Board,
-    /// 数据表: a `.sqlite` file (`table::sqlite`). Read and written by the
-    /// table itself; the store only knows it as a page holding one 数据表 block.
-    Table,
-}
-
-impl DocKind {
-    pub fn is_doc(&self) -> bool { *self == DocKind::Doc }
-
-    /// The file extension (a document's is `md` when it is Markdown).
-    pub fn ext(self, markdown: bool) -> &'static str {
-        match self {
-            DocKind::Doc => if markdown { "md" } else { "xml" },
-            DocKind::Board => "excalidraw",
-            DocKind::Table => "sqlite",
-        }
-    }
-
-    /// A library file's kind and whether it is Markdown, by its name, in any
-    /// case (`shown::LIBRARY_FILES`). `None`: not a library file (older builds
-    /// skip `.excalidraw` the same way). By name only: `shown::ours` looks inside.
-    pub fn of_name(name: &str) -> Option<(DocKind, bool)> { crate::shown::kind_of_name(name) }
-}
-
-/// A file name nothing here writes, only reads: an `.html` page, an Obsidian `.base`.
-pub fn read_only_name(name: &str) -> bool { crate::html_page::is_html_name(name) || crate::table::obsidian_base::is_base_name(name) }
 
 /// A 数据表 file, by its name.
 fn table_file(p: &Path) -> bool { p.file_name().and_then(|n| n.to_str()).and_then(DocKind::of_name).is_some_and(|k| k.0 == DocKind::Table) }
@@ -715,11 +688,6 @@ fn lock_path_at(root: &Path) -> PathBuf {
 #[derive(Default)]
 struct Batch { lock: Option<WriteLock>, depth: u32, index: std::cell::Cell<bool>, dirs: std::cell::RefCell<Vec<PathBuf>> }
 
-/// Version of the on-disk layout, kept in `.quiet/format.json`. Bump it when
-/// a change would make older builds misread the library. 4: real folders,
-/// files named by title, internal data in `.quiet/`. 5: what the files
-/// cannot say split by device, `.quiet/meta/<device id>.json` (`meta.rs`).
-pub const FORMAT: u32 = 6;
 
 /// Markdown pages this big are read and parsed off the main thread when opened (`Store::markdown_load`):
 /// a 100 MB file took about 0.8 s to parse, which held the window.
@@ -750,7 +718,6 @@ mod across;
 mod reid;
 mod guide_import;
 mod lock;
-pub mod links;
 pub use lock::{Locked, LockedBy};
 pub use across::Place;
 
@@ -888,95 +855,6 @@ pub struct OutsideMerge {
 #[cfg(target_family = "wasm")]
 static WEB_SETTINGS: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
 
-/// Rename `tmp` over `path`. On Windows a file another program has just
-/// opened (the virus scanner or the search indexer looking at what was
-/// written a moment ago) refuses to be replaced for a few milliseconds:
-/// `ERROR_ACCESS_DENIED` (5) or `ERROR_SHARING_VIOLATION` (32). Try again
-/// for up to about a second before giving up.
-fn replace(tmp: &Path, path: &Path) -> std::io::Result<()> {
-    #[cfg(windows)]
-    for wait in [5, 10, 20, 40, 80, 160, 320, 400] {
-        match crate::vfs::rename(tmp, path) {
-            Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) => std::thread::sleep(std::time::Duration::from_millis(wait)),
-            r => return r,
-        }
-    }
-    crate::vfs::rename(tmp, path)
-}
-
-/// Write `bytes` to `path` through a temporary file, so a crash leaves
-/// either the old or the new contents.
-pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<()> { write_atomic_then(path, bytes, true) }
-
-/// How far a file is pushed to the disk before it replaces the old one.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Flush {
-    /// Into the drive's own storage (F_FULLFSYNC on Apple systems): once written it survives a
-    /// power cut. Documents, the 回收站, history, the FORMAT marker and migration plans.
-    Full,
-    /// Ordered before the rename that follows (F_BARRIERFSYNC on Apple systems): a power cut leaves
-    /// the old file or the new one, never a torn one, without waiting for the drive's cache. The
-    /// metadata shards (`meta::put_shard`); a write of many ends with one `Full` sync of their
-    /// folder, which flushes the drive's cache for all of them. Elsewhere the same as `Full`.
-    Ordered,
-}
-
-/// `file.sync_all()`, or with `Flush::Ordered` the barrier where the system has one.
-pub(crate) fn sync_file(file: &crate::vfs::File, flush: Flush) -> std::io::Result<()> {
-    #[cfg(all(target_vendor = "apple", not(test)))]
-    if flush == Flush::Ordered {
-        use std::os::fd::AsRawFd;
-        unsafe extern "C" { fn fcntl(fd: i32, cmd: i32, ...) -> i32; }
-        const F_BARRIERFSYNC: i32 = 85;
-        // SAFETY: the descriptor is `file`'s own and open; F_BARRIERFSYNC takes no argument.
-        if unsafe { fcntl(file.as_raw_fd(), F_BARRIERFSYNC) } == 0 { return Ok(()) }
-        // A file system without barriers: the full sync below.
-    }
-    #[cfg(any(not(target_vendor = "apple"), test))]
-    let _ = flush;
-    crate::vfs::sync_all(file)
-}
-
-/// `write_atomic`; without `sync_dir` the folder's entry is left for the
-/// caller to sync (a batch syncs each folder once, before its index).
-fn write_atomic_then(path: &std::path::Path, bytes: &[u8], sync_dir: bool) -> Result<()> { write_atomic_with(path, bytes, sync_dir, Flush::Full) }
-
-/// `write_atomic_then` with the file synced as far as `flush` says before its rename.
-pub(crate) fn write_atomic_with(path: &std::path::Path, bytes: &[u8], sync_dir: bool, flush: Flush) -> Result<()> {
-    write_atomic_fill(path, sync_dir, flush, &mut |f| f.write_all(bytes))
-}
-
-/// [`write_atomic`] of contents that come in pieces (a large download, chunk by
-/// chunk): `fill` writes them into the temporary file, so they are never all in memory.
-pub(crate) fn write_atomic_stream(path: &std::path::Path, fill: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<()> {
-    write_atomic_fill(path, true, Flush::Full, fill)
-}
-
-fn write_atomic_fill(path: &std::path::Path, sync_dir: bool, flush: Flush, fill: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<()> {
-    if held(path) { return Err(not_written(path)) }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(".{}.tmp", uuid::Uuid::new_v4()));
-    let tmp = PathBuf::from(tmp);
-    #[cfg(test)]
-    SYNCED_WRITES.with(|n| n.set(n.get() + 1));
-    let result = (|| -> Result<()> {
-        let mut file = crate::vfs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        fill(&mut file)?;
-        sync_file(&file, flush)?;
-        drop(file);
-        #[cfg(test)]
-        if meta::crash_point() { anyhow::bail!("simulated crash before replacing {}", path.display()) }
-        replace(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
-        #[cfg(unix)]
-        if sync_dir && let Some(parent) = path.parent() { sync_file(&crate::vfs::File::open(parent)?, flush)?; }
-        // Windows has no directory fsync; the rename is as far as it goes.
-        #[cfg(not(unix))]
-        let _ = sync_dir;
-        Ok(())
-    })();
-    if result.is_err() { let _ = crate::vfs::remove_file(&tmp); }
-    result
-}
 
 /// A page's text with the ways a file name is written undone: Markdown
 /// percent-encodes (`%20` for a space) and may backslash-escape punctuation
@@ -1001,21 +879,6 @@ fn decoded(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Replace a cache file through a temporary file, without syncing it to
-/// the disk (a sync costs up to a good part of a second on a busy disk): a
-/// crash can leave an old, empty or torn copy, which its reader discards.
-fn not_written(path: &Path) -> anyhow::Error {
-    anyhow::anyhow!("{}被 iCloud 移到了云端（优化 Mac 储存空间），这次没能下载回来；为免覆盖其他设备的内容，没有保存。请确认已联网、iCloud 云盘正常，稍后再试", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())
-}
-
-fn write_cache(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(".{}.tmp", uuid::Uuid::new_v4()));
-    let tmp = PathBuf::from(tmp);
-    let r = crate::vfs::write(&tmp, bytes).and_then(|_| replace(&tmp, path));
-    if r.is_err() { let _ = crate::vfs::remove_file(&tmp); }
-    Ok(r?)
-}
 
 fn with_suffix(path: &std::path::Path, suffix: &str) -> PathBuf {
     let mut p = path.as_os_str().to_owned();
@@ -1023,31 +886,6 @@ fn with_suffix(path: &std::path::Path, suffix: &str) -> PathBuf {
     PathBuf::from(p)
 }
 
-/// The library's own files passed over this run because they were still only
-/// in iCloud (#406): read as missing, and never written, so this device's
-/// empty stand-in can't replace what another device wrote.
-static HELD: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
-
-/// Whether `path` is a cloud-only placeholder; if so it is held (see `HELD`).
-pub(crate) fn hold_dataless(path: &Path) -> bool {
-    if !crate::vfs::is_dataless(path) { return false }
-    let mut h = HELD.lock().unwrap();
-    if !h.iter().any(|p| p == path) { h.push(path.to_path_buf()); }
-    true
-}
-
-fn held(path: &Path) -> bool { HELD.lock().unwrap().iter().any(|p| p == path) }
-
-/// `path` read after all: no longer held (see `HELD`). Only for a file whose
-/// reader goes on from what it read, as this device's metadata does.
-pub(crate) fn unhold(path: &Path) { HELD.lock().unwrap().retain(|p| p != path); }
-
-/// Whether only iCloud's placeholder (`.<name>.icloud`, macOS before 14)
-/// stands where `path` will be.
-pub(crate) fn placeholder_only(path: &Path) -> bool { !path.fs_exists() && layout::placeholder(path).is_some_and(|p| p.fs_exists()) }
-
-/// Whether `path` is still only in iCloud: a dataless file, or a placeholder.
-pub(crate) fn in_cloud(path: &Path) -> bool { crate::vfs::is_dataless(path) || placeholder_only(path) }
 
 /// How long a write waits for files of this device's own to come down
 /// from iCloud (优化 Mac 储存空间 moves even those to the cloud), and how
@@ -1069,12 +907,12 @@ fn ask_download(path: &Path) {
     #[cfg(test)]
     if ARRIVING.with(|a| a.borrow().iter().any(|p| p == path)) {
         crate::vfs::set_dataless(path, false);
-        if let Some(ph) = layout::placeholder(path).filter(|ph| ph.fs_exists()) { let _ = crate::vfs::rename(ph, path); }
+        if let Some(ph) = crate::disk::placeholder(path).filter(|ph| ph.fs_exists()) { let _ = crate::vfs::rename(ph, path); }
         return;
     }
     #[cfg(target_os = "macos")]
     {
-        let ask = layout::placeholder(path).filter(|ph| !path.fs_exists() && ph.fs_exists()).unwrap_or_else(|| path.to_path_buf());
+        let ask = crate::disk::placeholder(path).filter(|ph| !path.fs_exists() && ph.fs_exists()).unwrap_or_else(|| path.to_path_buf());
         let _ = std::process::Command::new("/usr/bin/brctl").arg("download").arg(ask).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
     }
     #[cfg(not(target_os = "macos"))]
@@ -1095,7 +933,7 @@ pub(crate) fn fetch(paths: &[PathBuf]) -> bool {
         while !here() && start.elapsed() < FETCH_WAIT { std::thread::sleep(std::time::Duration::from_millis(40)); }
         if !here() { *GAVE_UP.lock().unwrap() = Some(web_time::Instant::now()); }
     }
-    HELD.lock().unwrap().retain(|h| !paths.contains(h) || in_cloud(h));
+    crate::disk::HELD.lock().unwrap().retain(|h| !paths.contains(h) || in_cloud(h));
     here()
 }
 
@@ -1141,10 +979,6 @@ fn foreign_of(disk: &DiskIndex) -> DiskIndex {
         .map(|(k, a)| (k.clone(), a.clone())).collect()
 }
 
-fn reread<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Option<T> {
-    if hold_dataless(path) { return None }
-    serde_json::from_slice(&crate::vfs::read(path).ok()?).ok()
-}
 
 /// Atomically replace a JSON index, keeping the version it replaces as
 /// `<name>.bak` for `load_json`. Unchanged contents are not rewritten (a
@@ -1170,39 +1004,12 @@ pub fn export_path(src: &str) -> Option<PathBuf> {
 
 
 
-/// A short stable name for a library folder, for data kept about it elsewhere:
-/// a lone `Store`'s (tests, `QUIET_MD_HOME`). A top-level folder's is its key in
-/// `folders.json` instead, which a rename leaves alone (`Store::open_at_as`).
-pub fn library_key(root: &Path) -> String {
-    use std::hash::{Hash, Hasher};
-    let mut hash = std::collections::hash_map::DefaultHasher::new();
-    root.hash(&mut hash);
-    format!("{:016x}", hash.finish())
-}
 
 /// Where this computer keeps what is not `root`'s own: the application data
 /// folder, by library (`key`); a temporary one for tests and libraries in the
 /// temporary folder (scripted runs), which never touch the real one.
 fn local_file_for(root: &Path, key: &str) -> PathBuf { local_base(root).join("libraries").join(format!("{key}.json")) }
 
-/// The application data folder `local_file_for` uses; `root` empty: this
-/// computer's. A scripted run with `QUIET_MD_HOME` gets a temporary one of
-/// its own, by that home: its own device (`meta::device`), cloud session and
-/// sync state, so a scratch home (the app's or the CLI's) is never this
-/// computer, nor the same device as another scratch home.
-fn local_base(root: &Path) -> PathBuf {
-    let tmp = crate::vfs::temp_dir();
-    if root.as_os_str().is_empty() && let Some(home) = std::env::var_os("QUIET_MD_HOME").filter(|h| !h.is_empty()) {
-        let home = PathBuf::from(home);
-        return tmp.join("quiet-md-local").join("homes").join(library_key(&home.fs_canonicalize().unwrap_or(home)));
-    }
-    if cfg!(test) || (!root.as_os_str().is_empty() && (root.starts_with(&tmp) || tmp.fs_canonicalize().is_ok_and(|t| root.starts_with(t)))) { tmp.join("quiet-md-local") }
-    else { crate::app_dirs::data_local().unwrap_or_else(crate::vfs::temp_dir).join("quiet-md") }
-}
-
-/// This computer's application data folder (`quiet-md/`), a temporary one
-/// for tests and each scripted run's home (`QUIET_MD_HOME`): cloud sync keeps its state there.
-pub fn local_data_dir() -> PathBuf { local_base(Path::new("")) }
 
 const BAD_ID: &str = "无效的文档编号";
 const FROM_OUTSIDE: &str = "恢复的文档原是文档库以外的文件，已放进文档库";
@@ -1534,7 +1341,7 @@ impl Store {
         for page in &pages {
             if needles.iter().all(|name| used.contains(name)) { break }
             if !page.fs_is_file() {
-                if layout::placeholder(page).is_some_and(|p| p.fs_exists()) { anyhow::bail!("{} is not downloaded from iCloud", page.display()) }
+                if crate::disk::placeholder(page).is_some_and(|p| p.fs_exists()) { anyhow::bail!("{} is not downloaded from iCloud", page.display()) }
                 continue
             }
             if page.to_string_lossy().ends_with(".icloud") { anyhow::bail!("{} is not downloaded from iCloud", page.display()) }
@@ -2934,7 +2741,7 @@ impl Store {
             let low = rel.to_lowercase();
             if own_rel.as_deref() == Some(low.as_str()) { return name; }
             let path = self.abs(&rel);
-            let on_disk = path.fs_symlink_metadata().is_ok() || layout::placeholder(&path).is_some_and(|p| p.fs_exists());
+            let on_disk = path.fs_symlink_metadata().is_ok() || crate::disk::placeholder(&path).is_some_and(|p| p.fs_exists());
             if !taken.contains(&low) && !on_disk { return name; }
         }
         unreachable!()
@@ -3510,7 +3317,7 @@ impl Store {
             if m.local() && !p.fs_exists() { continue; }
             if !m.local() && pending.contains(m.rel.as_str()) && !p.fs_exists() {
                 // Not downloaded yet: listed by its name, read once it is here.
-                if let Some(ph) = layout::placeholder(&p) { layout::download(&ph); }
+                if let Some(ph) = crate::disk::placeholder(&p) { layout::download(&ph); }
                 let title = stem_of(base_name(&m.rel)).to_string();
                 out.push(Entry { id: id.clone(), meta: m.clone(), title, icon: None, body: Default::default(), props: None, reminders: vec![], links: vec![], note: None, top: String::new(), tags: vec![], aliases: vec![] });
                 continue;
@@ -3698,8 +3505,8 @@ impl Store {
         anyhow::ensure!(!crate::vfs::is_dataless(&p), NOT_DOWNLOADED);
         anyhow::ensure!(!links::broken(&p), links::GONE);
         match crate::vfs::read_to_string(&p) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && layout::placeholder(&p).is_some_and(|ph| ph.fs_exists()) => {
-                if let Some(ph) = layout::placeholder(&p) { layout::download(&ph); }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && crate::disk::placeholder(&p).is_some_and(|ph| ph.fs_exists()) => {
+                if let Some(ph) = crate::disk::placeholder(&p) { layout::download(&ph); }
                 anyhow::bail!(NOT_DOWNLOADED)
             }
             r => Ok(r?),
@@ -4231,12 +4038,12 @@ impl Store {
     pub fn open_local(&mut self, path: &std::path::Path) -> Result<String> {
         // Windows canonical paths are `\\?\C:\…`: keep the ordinary form, which
         // the Explorer and the title show.
-        let path = crate::paths::plain(path.fs_canonicalize()?);
+        let path = crate::vfs::plain(path.fs_canonicalize()?);
         anyhow::ensure!(path.fs_is_file(), "文件不存在");
         let _lock = self.begin_write()?;
         // The folder in the same form: a page of its own opened from the Explorer is that page, not
         // a file from outside in a window of its own beside the main one.
-        if let Some(rel) = self.top_dir.fs_canonicalize().ok().map(crate::paths::plain).and_then(|r| path.strip_prefix(r).ok().map(|p| p.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")))
+        if let Some(rel) = self.top_dir.fs_canonicalize().ok().map(crate::vfs::plain).and_then(|r| path.strip_prefix(r).ok().map(|p| p.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")))
             && let Some((id, _)) = self.index.iter().find(|(_, m)| !m.local() && m.rel == rel) {
             let id = id.clone();
             self.index.get_mut(&id).unwrap().opened = now();
@@ -5165,8 +4972,6 @@ thread_local! {
     /// to keep imports O(N) instead of O(N × library) (#216). Per thread:
     /// tests run in parallel and each counts only its own lookups.
     pub(crate) static DISK_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    /// Atomic writes synced to the disk (each one or two full syncs).
-    pub(crate) static SYNCED_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Documents `list` read and parsed (not taken from its cache).
     pub(crate) static DOC_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Run by the next `list` between walking the folders and taking the lock: a write made
@@ -6226,7 +6031,7 @@ mod tests {
     /// another device's file, and a thread deleted here stays deleted.
     #[test]
     fn markdown_comments_live_beside_the_file() {
-        use crate::comment_sidecar::Sidecar; use crate::comments::Reply;
+        use crate::comment_sidecar::Sidecar; use crate::model::Reply;
         use crate::model::RichText;
         let lib = Lib::new("md-comments");
         let text = "# 笔记\n\n第一段有一句要改的话。\n\n第二段。\n";
@@ -7534,9 +7339,9 @@ mod tests {
         let before = shards();
         assert!(before.len() > 32, "the items spread over the shards: {}", before.len());
         for stop in [0, 1, 7, 30, 63] {
-            meta::set_crash_after(Some(stop));
+            crate::disk::set_crash_after(Some(stop));
             let r = meta::commit(&lib.0, &d, &Default::default(), set(false), &mut vec![]);
-            meta::set_crash_after(None);
+            crate::disk::set_crash_after(None);
             assert!(r.is_err(), "the write stopped after {stop} shards");
             let after = shards();
             assert_eq!(after, before, "no shard lost or added");
@@ -7868,9 +7673,9 @@ mod tests {
         assert_eq!(d.label(), "macOS 9b2f");
         assert_eq!(Device { name: " Sida 的 MacBook ".into(), ..d.clone() }.label(), "Sida 的 MacBook");
         assert_eq!(Device { platform: String::new(), ..d }.label(), "? 9b2f");
-        set_device_name("书房的 Mac");
+        crate::device::set_device_name("书房的 Mac");
         assert_eq!(device().name, "书房的 Mac");
-        set_device_name("");
+        crate::device::set_device_name("");
     }
 
     #[test]
@@ -8311,7 +8116,7 @@ mod tests {
         // Only in iCloud now: a placeholder in its place.
         let file = a.path(&x);
         crate::vfs::remove_file(&file).unwrap();
-        crate::vfs::write(layout::placeholder(&file).unwrap(), b"").unwrap();
+        crate::vfs::write(crate::disk::placeholder(&file).unwrap(), b"").unwrap();
         assert!(a.list().iter().any(|e| e.id == x));
         assert!(!gone_of(&lib, "aaaa", &x));
         // A folder that could not be read: the scan is not whole.
@@ -11286,7 +11091,7 @@ mod tests {
             let own = meta::dir(&lib.0).join(device().id);
             let mine: Vec<PathBuf> = crate::vfs::read_dir(&own).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
             let away = |on: bool| for p in &mine {
-                if placeholder { if on { crate::vfs::rename(p, layout::placeholder(p).unwrap()).unwrap(); } else if let Some(ph) = layout::placeholder(p).filter(|ph| ph.fs_exists()) { crate::vfs::rename(ph, p).unwrap(); } }
+                if placeholder { if on { crate::vfs::rename(p, crate::disk::placeholder(p).unwrap()).unwrap(); } else if let Some(ph) = crate::disk::placeholder(p).filter(|ph| ph.fs_exists()) { crate::vfs::rename(ph, p).unwrap(); } }
                 else { crate::vfs::set_dataless(p, on); }
             };
             // Not coming down (offline): a change to what they hold is refused, nothing written over.

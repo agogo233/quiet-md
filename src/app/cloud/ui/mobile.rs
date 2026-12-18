@@ -6,7 +6,7 @@ use crate::l10n::tr;
 use fdl_core::remote::cloud::status::*;
 use gpui::*;
 use crate::design::{Spinner, color, icon};
-use crate::phone::{Haptic, haptic, text};
+use crate::platform::{Haptic, haptic, text};
 use crate::theme::Theme;
 use gpui::prelude::FluentBuilder;
 use crate::cloud::ui::mobile::{HOME_SCROLL, Provider, SHIMMER};

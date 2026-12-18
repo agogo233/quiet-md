@@ -9,7 +9,8 @@ use crate::ui::{icon, list_line, ui_text};
 use gpui::{prelude::FluentBuilder, *};
 use std::rc::Rc;
 use web_time::Instant;
-use crate::phone::{ACTION_W, Action, BAR_H, DRAWER_ACTION_W, DrawerPull, FAB, FLING, FULL, Haptic, Held, SEARCH_H, SETTLE, Swipe, TITLE_H, ease, haptic, row_h, settle, sheet_tick, stays_open, system, text};
+use crate::phone::{ACTION_W, Action, BAR_H, DRAWER_ACTION_W, DrawerPull, FAB, FLING, FULL, Held, SEARCH_H, SETTLE, Swipe, TITLE_H, ease, row_h, settle, sheet_tick, stays_open};
+use crate::platform::{Haptic, haptic, system, text};
 
 impl Workspace {
     pub(crate) fn phone(&self, window: &Window) -> bool { theme::compact(f32::from(window.viewport_size().width)) }

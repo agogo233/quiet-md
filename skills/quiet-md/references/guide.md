@@ -222,6 +222,16 @@ cells and reports how many it lost; a formula is checked first (`bad_formula`
 says where). The first field, the last view and the last table stay. `quiet
 help table` has every option.
 
+```
+quiet table 书单                                      tables, views, fields and rows
+quiet table 书单 --view 在读 --where '评分 >= 8' --sort 评分:desc --fields 书名,评分
+quiet table 书单 --group 状态 --stats --as md         grouped, with each column's 统计
+quiet table add 书单 --set 书名=三体 --set 状态=在读
+quiet table update 书单 --where '状态 = 想读' --set 状态=在读 --dry-run
+quiet table delete 书单 r12
+quiet table field add 书单 评分2 --type rating
+```
+
 **画板.** `board` lists elements: id, type, x,y, w×h, text or label, and
 `from → to` for bound arrows, plus the bounds of the whole drawing. Add
 elements with Excalidraw skeletons (as `convertToExcalidrawElements`):
@@ -253,6 +263,15 @@ were deleted since — then each reply, the first being the comment itself.
 `--json` gives `{id, status, anchor: text|block|page|deleted, quote, refs,
 author, at, replies: [{id, author, at, edited?, text}], solved_by?,
 solved_at?}`; `text` is inline Markdown.
+
+```
+quiet comments 周报                    open comments: id, the block ref, the words, every reply
+quiet comments --in 项目               every document's in a folder (none: the whole library); --status all
+quiet read 周报#2~xs96                 the block a comment is on (refs are in the listing)
+quiet comment reply 周报 cl9w7ikg5flx2 '已改：补上了延误原因' --author Claude
+quiet comment solve 周报 cl9w7ikg5flx2 --author Claude
+quiet comment 周报#2 '这个数字有出处吗？' --quote 两周 --author Claude   a comment of your own on those words
+```
 
 **Working through the user's comments** (批注, "address my comments"):
 
@@ -483,3 +502,49 @@ board.addToBoard(steps.flatMap((h, i) => [
   Errors print `error[code]: message` and a `hint:` line with what to do next.
 - If the app saved the document while you worked, your write fails with
   `stale_rev`, `stale_ref` or `conflict`; read again and redo it.
+
+## Common pitfalls
+
+- **A write that changes nothing fails.** `replace-text` that finds nothing
+  exits 3 with `error[no_match]`, `set` on a block already so with
+  `error[no_change]`; a ref that names no block with `bad_ref` or
+  `stale_ref`. Each error's `hint` lists the closest text or headings with
+  their refs: pick one and retry. Never report an edit as done without the
+  `saved … rev OLD → NEW` line (or `"committed": true` in `--json`).
+- **Match text as it reads.** `replace-text` and `--quote` see the words, not
+  Markdown: write `重点`, not `**重点**` (marks are dropped with a note on
+  stderr when only the text matches; the style stays).
+- **Two headings of one text** fail with `ambiguous_ref` and their refs: use
+  the ref (`#7~p2ka`) of the one you mean.
+- **Refs go stale** when someone edits the document: on `stale_ref` run
+  `outline` again rather than guessing a position.
+- **Quote arguments** with `#`, spaces or `'` for the shell: `'周报#本周进展'`,
+  `--after '## 二、计划'`.
+- **Read stderr.** An option the command doesn't take did nothing, and says so:
+  `note: --to was ignored: not an option of quiet ls`. Check `quiet help
+  COMMAND` and run it again the right way.
+- **Look at what you drew.** After a table, equation, Mermaid diagram or
+  board, `quiet render 'DOC#REF' --png` (a board: `--region`/`--frame`) and
+  read the PNG it prints: text output can't show a broken diagram.
+- **`quiet window` needs Quiet running**, but for `front`, which starts it:
+  the others fail with `not_running`. Arrange the window only when the user
+  asks. `quiet open` shows the page in Quiet's window without bringing it
+  forward or taking the keyboard (the user may be typing elsewhere); add
+  `--focus` only when the user asks to switch to Quiet.
+
+## Working in someone's library
+
+These are the user's own notes; they may have the app open while you work.
+
+- Read before you write: `outline`, then only the sections you need.
+- Prefer adding over rewriting. Do not delete, move, rename, restore or
+  rewrite whole sections of existing documents unless the user asked for it.
+- For a change across several documents, or a large one, run it with
+  `--dry-run` first and show the user the diff when it is not clearly what they asked.
+- Put new documents where the user said; if they did not say, where related
+  documents are, and tell them where.
+- After writing, tell the user what changed: the paths, and what was added or changed.
+- If you got it wrong, undo it: `quiet history DOC`, then `quiet restore DOC 1`.
+- On `stale_ref`, `stale_rev` or `conflict` the document changed since you read
+  it (the user may be typing in it): read it again and redo the edit; never force it.
+- Never write the library's files directly, and leave its `.quiet/` folder alone.

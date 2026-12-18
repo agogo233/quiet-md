@@ -96,11 +96,6 @@ pub fn resolve_href(from: &str, href: &str) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-/// A canonical path in its ordinary form: Windows' are `\\?\C:\…`.
-pub fn plain(path: std::path::PathBuf) -> std::path::PathBuf {
-    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")).filter(|p| !p.starts_with("UNC\\")) { Some(p) => std::path::PathBuf::from(p), None => path }
-}
-
 /// `%20` and friends in a link.
 pub fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();

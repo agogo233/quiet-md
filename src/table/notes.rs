@@ -165,7 +165,7 @@ pub(crate) fn refresh(v: &mut TableView, cx: &mut Context<TableView>) {
     let mut index = HashMap::new();
     store.listed(|tops| {
         for e in tops.iter().filter(|r| Some(&r.0) == key.as_ref()).flat_map(|r| &r.1) {
-            if e.meta.folder.is_some() || e.meta.local() || e.meta.kind != crate::store::DocKind::Doc || e.meta.rel.is_empty() { continue; }
+            if e.meta.folder.is_some() || e.meta.local() || e.meta.kind != crate::doc_kind::DocKind::Doc || e.meta.rel.is_empty() { continue; }
             index.insert(e.meta.rel.clone(), NoteInfo { id: e.id.clone(), title: e.title.clone(), empty: e.body.trim().is_empty() });
         }
     });

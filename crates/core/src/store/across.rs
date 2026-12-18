@@ -69,8 +69,8 @@ fn other_disk(e: &std::io::Error) -> bool {
 /// `from` (a file or a folder) copied to `to`, which is not there yet; each file synced.
 fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     // A link stays a link (`links`), and one to a folder is not gone into.
-    if super::links::is_link(from) {
-        super::links::copy(from, to)?;
+    if crate::links::is_link(from) {
+        crate::links::copy(from, to)?;
     } else if from.fs_is_dir() {
         crate::vfs::create_dir_all(to)?;
         for e in crate::vfs::read_dir(from)? { let e = e?; copy_tree(&e.path(), &to.join(e.file_name()))?; }
@@ -152,7 +152,7 @@ impl Store {
         }
         // Nested top-level folders (one inside the other) share their files: where it would go
         // can be where it already is (the outer one's view of the inner one), or inside itself.
-        let (here, there) = (crate::paths::plain(self.abs(parent_rel(&m.rel)).fs_canonicalize().unwrap_or_default()), crate::paths::plain(to.abs(&parent.and_then(|p| to.index.get(p)).map(|p| p.rel.clone()).unwrap_or_default()).fs_canonicalize().unwrap_or_default()));
+        let (here, there) = (crate::vfs::plain(self.abs(parent_rel(&m.rel)).fs_canonicalize().unwrap_or_default()), crate::vfs::plain(to.abs(&parent.and_then(|p| to.index.get(p)).map(|p| p.rel.clone()).unwrap_or_default()).fs_canonicalize().unwrap_or_default()));
         anyhow::ensure!(here != there || here.as_os_str().is_empty(), "已在这个文件夹里");
         anyhow::ensure!(m.folder.is_none() || !there.starts_with(here.join(base_name(&m.rel))), "不能移动到自身或后代文件夹中");
         self.clear_moving();
@@ -254,7 +254,7 @@ impl Store {
                 _ => true,
             }
         };
-        super::links::pin(&from);
+        crate::links::pin(&from);
         let stage = |staged: &Path| -> Result<()> { crate::vfs::create_dir_all(staged.parent().unwrap())?; copy_tree(&from, staged) };
         let r = (|| -> Result<()> {
             if let Some(p) = dest.parent() { crate::vfs::create_dir_all(p)?; }

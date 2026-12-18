@@ -217,7 +217,7 @@ fn both_changing_much_offline_leaves_a_record_not_a_copy() {
 
 /// The file's versions in the folder's history, as text.
 fn history(root: &Path, path: &str) -> Vec<String> {
-    let d = crate::store::device();
+    let d = crate::device::device();
     let o = crate::objects::Objects::at(root, &root.join(crate::library_paths::INTERNAL), &d.id, &d.label());
     o.versions_of(path).into_iter().filter_map(|v| o.blob(v.sha.as_deref()?, Some(path))).map(|b| String::from_utf8_lossy(&b).into_owned()).collect()
 }

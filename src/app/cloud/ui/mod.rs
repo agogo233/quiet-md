@@ -21,7 +21,7 @@ impl Workspace {
     /// 管理空间 opened: each synced folder here is checked for unused pictures and attachments off the
     /// UI thread (as 检查未使用资源), so 快速释放 can say how much they take. Not on the web.
     pub(crate) fn find_unused_for_space(&mut self, cx: &mut Context<Self>) {
-        if crate::cloud::web_client() { return }
+        if crate::platform::web_client() { return }
         let dirs = self.store.top_keys_dirs();
         let linked: Vec<(String, String, PathBuf)> = Cloud::status(cx).folders.iter()
             .filter_map(|f| { let lib = f.library.clone().filter(|l| !l.is_empty())?; let dir = dirs.iter().find(|(k, _)| *k == f.key)?.1.clone(); Some((lib, f.key.clone(), dir)) }).collect();
@@ -48,13 +48,13 @@ impl Workspace {
         match act {
             Act::SignIn => Cloud::sign_in(cx),
             Act::SignInApple => Cloud::sign_in_apple(cx),
-            Act::SignInEmail => if crate::cloud::web_client() { Cloud::sign_in_with(crate::cloud::Provider::Email, cx) } else { self.open_email_login(false, window, cx) },
+            Act::SignInEmail => if crate::platform::web_client() { Cloud::sign_in_with(crate::cloud::Provider::Email, cx) } else { self.open_email_login(false, window, cx) },
             Act::SignInAgain => match Cloud::status(cx).sign_ins.first().map(|m| m.provider.clone()).as_deref() {
                 Some("apple") => Cloud::sign_in_apple(cx),
                 Some("email") => return self.cloud_act(Act::SignInEmail, window, cx),
                 _ => Cloud::sign_in(cx),
             },
-            Act::AddSignIn(p) if p == "email" && !crate::cloud::web_client() => self.open_email_login(true, window, cx),
+            Act::AddSignIn(p) if p == "email" && !crate::platform::web_client() => self.open_email_login(true, window, cx),
             Act::AddSignIn(p) => if let Some(p) = crate::cloud::Provider::parse(&p) { Cloud::add_sign_in(p, cx) },
             Act::CancelAdd => Cloud::cancel_add(cx),
             Act::RemoveSignIn(p) => Cloud::remove_sign_in(&p, cx),
@@ -134,7 +134,7 @@ impl Workspace {
             }
             Act::SyncHere(lib, name) => {
                 // the web client opens it in this browser: nowhere to put it
-                let into = if crate::cloud::web_client() { PathBuf::new() } else { crate::devtools::take_pick().and_then(|p| p.into_iter().next()).unwrap_or_else(|| crate::cloud::default_place(&name, cx)) };
+                let into = if crate::platform::web_client() { PathBuf::new() } else { crate::devtools::take_pick().and_then(|p| p.into_iter().next()).unwrap_or_else(|| crate::cloud::default_place(&name, cx)) };
                 Cloud::download(&lib, into, cx);
             }
             Act::Download(lib, name) => {

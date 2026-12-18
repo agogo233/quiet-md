@@ -3,8 +3,8 @@
 //! an empty folder ([`FOLDER_MARK`]) or an iCloud placeholder ([`placeholder`]), and the listing
 //! itself ([`list`]). Below the sync engine (`remote::engine`), which carries them to a remote.
 
-use crate::vfs::{self, KindExt};
-use std::path::Path;
+use crate::vfs::{self, KindExt, PathExt};
+use std::path::{Path, PathBuf};
 
 /// The file an iCloud placeholder stands for: `.<name>.icloud` is `<name>`, its contents left in
 /// iCloud ("Optimize Mac Storage", macOS 13 and earlier; later ones keep the name and fetch on read).
@@ -78,8 +78,8 @@ pub(crate) fn skipped_dir(path: &str) -> bool {
     }
 }
 
-/// A document a folder lists (`shown::LIBRARY_FILES`, `.markdown` and `.mdown` too).
-pub(crate) fn is_document(name: &str) -> bool { crate::shown::kind_of_name(name).is_some() }
+/// A document a folder lists (`doc_kind::LIBRARY_FILES`, `.markdown` and `.mdown` too).
+pub(crate) fn is_document(name: &str) -> bool { crate::doc_kind::kind_of_name(name).is_some() }
 
 /// A file in the folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,7 +108,7 @@ pub fn list(root: &Path) -> Result<Vec<Local>, String> {
             if kind.is_symlink() {
                 // Not in `.quiet`, `.assets` and the like: a link there is not one the user made.
                 let user = !path.split('/').any(|p| p.starts_with('.'));
-                if user && crate::store::DocKind::of_name(&path).is_some() && let Ok(m) = vfs::metadata(e.path()) && m.is_file() {
+                if user && crate::doc_kind::DocKind::of_name(&path).is_some() && let Ok(m) = vfs::metadata(e.path()) && m.is_file() {
                     let modified = m.modified().ok().and_then(|t| t.duration_since(web_time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
                     out.push(Local { path, size: m.len(), modified });
                 }
@@ -128,4 +128,63 @@ pub fn list(root: &Path) -> Result<Vec<Local>, String> {
     let mut out = vec![];
     walk(root, "", &mut out)?;
     Ok(out)
+}
+
+// ------------------------------------------------------------ writing into the folder
+
+pub(crate) fn stub_of(path: &str) -> String {
+    let (dir, name) = path.rsplit_once('/').map_or(("", path), |(d, n)| (d, n));
+    if dir.is_empty() { format!(".{name}.icloud") } else { format!("{dir}/.{name}.icloud") }
+}
+
+fn local(path: &Path, e: impl std::fmt::Display) -> String { format!("{}: {e}", path.display()) }
+
+/// An empty folder's mark coming in ([`FOLDER_MARK`]): the folder, and no file. False for
+/// anything else (a mark with something in it is a file someone put there, kept as it is).
+fn make_folder(root: &Path, path: &str, bytes: &[u8]) -> Result<bool, String> {
+    let Some(d) = marked_folder(path).filter(|_| bytes.is_empty()) else { return Ok(false) };
+    let d = root.join(d);
+    vfs::create_dir_all(&d).map_err(|e| local(&d, e))?;
+    Ok(true)
+}
+
+/// Where the file at `path` is written: its folders made, an iCloud placeholder standing for it
+/// gone first (or iCloud keeps both, `name 2`; its file was unchanged here, so what iCloud held is
+/// what replaces it), and for a link the file it leads to, the link staying (`links`).
+pub fn landing(root: &Path, path: &str) -> Result<PathBuf, String> {
+    let p = root.join(path);
+    if let Some(dir) = p.parent() { vfs::create_dir_all(dir).map_err(|e| local(dir, e))? }
+    let stub = root.join(stub_of(path));
+    if stub.fs_is_file() { let _ = vfs::remove_file(&stub); }
+    crate::links::contents(&p).map_err(|e| local(&p, e))
+}
+
+/// `bytes` written at `path`, whole or not at all, making the folders it needs (a [`FOLDER_MARK`]:
+/// the folder). `batched`: ordered before its rename (a power cut leaves no file or the whole one,
+/// never a torn one) without waiting for the drive, which the batch's settle does once.
+pub fn write(root: &Path, path: &str, bytes: &[u8], batched: bool) -> Result<(), String> {
+    if make_folder(root, path, bytes)? { return Ok(()) }
+    let p = landing(root, path)?;
+    if batched { crate::disk::write_atomic_with(&p, bytes, false, crate::disk::Flush::Ordered) } else { crate::disk::write_atomic(&p, bytes) }.map_err(|e| local(&p, e))
+}
+
+/// The file at `path` gone, and folders left empty with it, unless they are to stay ([`FOLDER_MARK`]:
+/// written after the round's removals). A mark removed takes its folder if nothing but litter is left in it.
+pub fn remove(root: &Path, path: &str) -> Result<(), String> {
+    let p = root.join(path);
+    if let Some(d) = marked_folder(path) && !p.fs_exists() {
+        let d = root.join(d);
+        let left: Vec<_> = vfs::read_dir(&d).into_iter().flatten().flatten().collect();
+        if !left.iter().all(|e| e.file_name().to_str().is_some_and(litter)) { return Ok(()) }
+        for e in left { let _ = vfs::remove_file(e.path()); }
+    }
+    let stub = root.join(stub_of(path));
+    if stub.fs_is_file() { let _ = vfs::remove_file(&stub); }
+    match vfs::remove_file(&p) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(local(&p, e)),
+        _ => {}
+    }
+    let mut dir = p.parent();
+    while let Some(d) = dir && d != root && vfs::remove_dir(d).is_ok() { dir = d.parent() }
+    Ok(())
 }

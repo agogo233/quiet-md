@@ -8,7 +8,7 @@ use crate::docxml;
 use crate::markdown::{self, Options};
 use crate::merge::{merge3, Conflict, Merge};
 use crate::model::Document;
-use crate::store::DocKind;
+use crate::doc_kind::DocKind;
 use crate::time;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,7 +18,7 @@ impl Kind {
     /// By extension, the way the library tells its documents apart.
     pub fn of_name(name: &str) -> Kind {
         // (an HTML page, an Obsidian Base are no DocxXML: merged as text, as any other file)
-        match DocKind::of_name(name) { _ if crate::store::read_only_name(name) => Kind::Other, Some((DocKind::Doc, false)) => Kind::Xml, Some((DocKind::Doc, true)) => Kind::Markdown, _ => Kind::Other }
+        match DocKind::of_name(name) { _ if crate::doc_kind::read_only_name(name) => Kind::Other, Some((DocKind::Doc, false)) => Kind::Xml, Some((DocKind::Doc, true)) => Kind::Markdown, _ => Kind::Other }
     }
 }
 

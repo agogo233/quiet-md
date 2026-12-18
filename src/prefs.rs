@@ -5,6 +5,7 @@
 use fdl_core::vfs::PathExt as _;
 use crate::l10n::{Lang, translate};
 use serde::{Deserialize, Serialize};
+use fdl_core::board::app_state::{AppState, BoxSelectionMode, InputDevice, STATS_ELEMENT_PROPERTIES, STATS_GENERAL};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::RwLock;
@@ -24,9 +25,12 @@ static PREFS: RwLock<Option<Preferences>> = RwLock::new(None);
 /// The active document theme draws blocks the 飞书 way (else Craft's).
 pub fn feishu() -> bool {
     #[cfg(test)]
-    if let Some(f) = crate::themes::test_base() { return f }
+    if let Some(f) = TEST_BASE.with(|b| b.get()) { return f }
     FEISHU.load(Ordering::Relaxed)
 }
+// Tests: this thread's base, while `themes::with_style` draws with a style.
+#[cfg(test)]
+thread_local! { pub(crate) static TEST_BASE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) }; }
 pub(crate) fn set_base(feishu: bool) { FEISHU.store(feishu, Ordering::Relaxed); }
 /// 界面语言, in the order Settings lists them (English first, then the two Chinese).
 /// 外观 › 动画 is 丰富: folding, the selection and hover animate too (else they answer at once).
@@ -85,6 +89,56 @@ pub fn quick_new_markdown_in(markdown_folder: bool) -> bool { quick_new_markdown
 
 fn quick_new_markdown(p: &Preferences, markdown_folder: bool) -> bool {
     match p.new_default.as_str() { "markdown" => true, "doc" => false, _ => markdown_folder || p.last_new == "markdown" }
+}
+
+/// The board's preferences (`board::prefs`: what they are and when they are read and written).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BoardPrefs {
+    /// Off by default (the user's call, board-parity.md §六).
+    pub show_hints: bool,
+    /// `boxSelectionMode`: "contain" or "overlap".
+    pub box_selection: String,
+    /// `inputDevice`: "auto", "trackpad" or "mouse".
+    pub input_device: String,
+    pub zen_mode: bool,
+    pub stats: bool,
+    /// `stats.panels` (`STATS_PANELS` bits).
+    pub stats_panels: u8,
+    pub snap_to_objects: bool,
+    /// `bindingPreference == "enabled"`.
+    pub arrow_binding: bool,
+    pub midpoint_snapping: bool,
+}
+
+impl Default for BoardPrefs {
+    fn default() -> Self { BoardPrefs::of(&AppState::default()) }
+}
+
+impl BoardPrefs {
+    /// What `a` has of them.
+    pub fn of(a: &AppState) -> BoardPrefs {
+        BoardPrefs {
+            show_hints: a.show_hints, box_selection: a.box_selection_mode.as_str().into(), input_device: a.input_device.as_str().into(),
+            zen_mode: a.zen_mode_enabled, stats: a.stats.open, stats_panels: a.stats.panels, snap_to_objects: a.objects_snap_mode_enabled,
+            arrow_binding: a.binding_preference, midpoint_snapping: a.is_midpoint_snapping_enabled,
+        }
+    }
+
+    /// Gives them to a board's app state (after its file's grid: snapping to
+    /// objects and the grid exclude each other, the file's grid wins).
+    pub fn apply(&self, a: &mut AppState) {
+        a.show_hints = self.show_hints;
+        a.box_selection_mode = BoxSelectionMode::parse(&self.box_selection).unwrap_or(BoxSelectionMode::Contain);
+        a.input_device = InputDevice::parse(&self.input_device).unwrap_or(InputDevice::Auto);
+        a.zen_mode_enabled = self.zen_mode;
+        a.stats.open = self.stats;
+        a.stats.panels = self.stats_panels & (STATS_GENERAL | STATS_ELEMENT_PROPERTIES);
+        a.objects_snap_mode_enabled = self.snap_to_objects && !a.grid_mode_enabled;
+        a.binding_preference = self.arrow_binding;
+        a.is_binding_enabled = self.arrow_binding;
+        a.is_midpoint_snapping_enabled = self.midpoint_snapping;
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -311,7 +365,7 @@ pub struct Preferences {
     /// `appState.colorTopPicks`), by slot (`elementStroke`, `elementBackground`, `stickyNoteBackground`).
     pub board_top_picks: std::collections::BTreeMap<String, Vec<String>>,
     /// 画板 › 偏好设置 and the other switches upstream keeps per browser (`src/board/prefs.rs`).
-    pub board: crate::board::prefs::BoardPrefs,
+    pub board: BoardPrefs,
 }
 
 /// The most colours of one's own the panels remember.

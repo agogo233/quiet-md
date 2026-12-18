@@ -158,7 +158,7 @@ mod web {
     }
     async fn fetch(lang: Lang) -> bool {
         let name = format!("l10n-{}.bin", lang.code());
-        let bytes = match crate::web::fetch(&crate::web::asset_url(&name)).await { Ok(b) => b, Err(e) => { log::warn!("{e}"); return false } };
+        let bytes = match crate::platform::fetch(&crate::platform::asset_url(&name)).await { Ok(b) => b, Err(e) => { log::warn!("{e}"); return false } };
         let Some(list) = parse(Box::leak(bytes.into_boxed_slice())) else { log::warn!("{name}: malformed"); return false };
         let map = list.iter().copied().collect();
         TABLES.with(|t| t.borrow_mut().push((lang, Box::leak(Box::new(Table { list, map })))));

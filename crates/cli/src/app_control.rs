@@ -6,17 +6,17 @@
 
 use std::path::{Path, PathBuf};
 
-use fdl_core::app_url::Target;
-use fdl_core::top_folders::{AddError, RenameError, TopFolders, TopFolder};
-use fdl_core::shown::Survey;
-use fdl_core::library_paths::INTERNAL;
+use fdl_core::api::util::app_url::Target;
+use fdl_core::api::library::top_folders::{AddError, RenameError, TopFolders, TopFolder};
+use fdl_core::api::library::shown::Survey;
+use fdl_core::api::library::library_paths::INTERNAL;
 use serde_json::{Value, json};
 
 use crate::fail::{R, fail};
 use crate::session::{Session, arg};
 use crate::{Args, blocks};
 
-fn canonical(p: &Path) -> PathBuf { fdl_core::paths::plain(p.canonicalize().unwrap_or_else(|_| p.to_path_buf())) }
+fn canonical(p: &Path) -> PathBuf { fdl_core::api::util::vfs::plain(p.canonicalize().unwrap_or_else(|_| p.to_path_buf())) }
 
 /// The top-level folders as the app keeps them, opened as the CLI opens them (nothing
 /// migrated, a missing folder listed as such); fails for a run with a fixed list.
@@ -68,7 +68,7 @@ pub fn folders(a: &Args, out: &mut String) -> R<()> {
             }
             // As 添加文件夹 asks first about a very big folder: here --force says yes.
             if !dir.join(INTERNAL).exists() && !a.has("force") {
-                let why = match fdl_core::shown::survey(&dir) { Survey::Plain => None, Survey::Big => Some("holds a great many files") };
+                let why = match fdl_core::api::library::shown::survey(&dir) { Survey::Plain => None, Survey::Big => Some("holds a great many files") };
                 if let Some(why) = why {
                     return Err(fail("confirm", format!("{} {why}; Quiet shows only its Markdown and Quiet documents, skips dependencies, build output and what .gitignore ignores, and adds a hidden .quiet folder", dir.display())).hint("add --force to add it anyway"));
                 }
@@ -103,7 +103,7 @@ pub fn folders(a: &Args, out: &mut String) -> R<()> {
             let mut tops = top_folders(true)?;
             let r = one(&tops, spec)?;
             if a.has("dry-run") {
-                let to = r.2.with_file_name(fdl_core::library_paths::file_name_for(name.trim()));
+                let to = r.2.with_file_name(fdl_core::api::library::library_paths::file_name_for(name.trim()));
                 *out += &if json_out { format!("{}\n", json!({ "key": r.0, "path": to, "renamed": false, "dry_run": true })) } else { format!("would rename {} to {} (dry run: nothing written)\n", r.1, to.display()) };
                 return Ok(());
             }
@@ -174,7 +174,7 @@ pub fn open(s: &mut Session, a: &Args, out: &mut String) -> R<()> {
     // Without --focus Quiet shows it where it is, the keyboard staying with whatever has it (an
     // agent opening a page while the user types elsewhere; 2026-12-18).
     let focus = a.has("focus");
-    let url = if focus { target.to_url() } else { fdl_core::app_url::in_background(&target.to_url()) };
+    let url = if focus { target.to_url() } else { fdl_core::api::util::app_url::in_background(&target.to_url()) };
     let launched = !a.has("dry-run");
     if launched { launch(&url, focus)?; }
     *out += &if a.has("json") { format!("{}\n", json!({ "open": shown, "url": url, "launched": launched, "focus": focus })) }

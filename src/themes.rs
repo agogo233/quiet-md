@@ -357,12 +357,12 @@ thread_local! { static TEST_STYLE: std::cell::Cell<Option<&'static Style>> = con
 #[cfg(test)]
 pub fn with_style<R>(st: &'static Style, f: impl FnOnce() -> R) -> R {
     let was = TEST_STYLE.with(|t| t.replace(Some(st)));
+    let base = crate::prefs::TEST_BASE.with(|b| b.replace(Some(st.feishu)));
     let r = f();
     TEST_STYLE.with(|t| t.set(was));
+    crate::prefs::TEST_BASE.with(|b| b.set(base));
     r
 }
-#[cfg(test)]
-pub fn test_base() -> Option<bool> { TEST_STYLE.with(|t| t.get()).map(|st| st.feishu) }
 pub fn color(i: usize) -> Option<Hsla> {
     let c = active().tokens.get(i).copied().flatten().map(crate::theme::adapt)?;
     // a link is coloured text on the page: lifted until it reads in the dark, like `a.color`
@@ -534,7 +534,7 @@ pub fn doc_len_in(st: &Style, n: f32) -> f32 {
     // a custom size is absolute: its step is from this theme's body, so every theme lands on it
     let abs = f32::from_bits(DOC_ABS.load(Ordering::Relaxed));
     let step = if abs > 0. { (abs - body).round() as i32 } else { DOC_STEP.load(Ordering::Relaxed) };
-    crate::phone::text(scale_len(n, body, step))
+    crate::platform::text(scale_len(n, body, step))
 }
 
 /// Whole pixels keep baselines crisp; step 0 returns `n` untouched.
@@ -543,7 +543,7 @@ fn scale_len(n: f32, body: f32, step: i32) -> f32 {
     (n * (body + step as f32).max(1.) / body).round()
 }
 /// Bumped whenever what is drawn may change (the editor re-measures its rows).
-pub fn generation() -> u64 { GENERATION.load(Ordering::Relaxed) }
+pub fn generation() -> u64 { GENERATION.load(Ordering::Relaxed) + crate::platform::changes() }
 /// Something every theme draws changed (light / dark).
 pub fn touch() { GENERATION.fetch_add(1, Ordering::Relaxed); }
 pub fn themes() -> std::sync::RwLockReadGuard<'static, Vec<Theme>> { THEMES.read().unwrap() }

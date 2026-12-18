@@ -5,7 +5,8 @@
 use super::Provider;
 use super::runtime::{self, Event, Runtime};
 use super::{Cloud, Keep};
-use fdl_core::remote::cloud::api::{self, FileVersion};
+use fdl_core::object_model::FileVersion;
+use fdl_core::remote::cloud::api;
 use fdl_core::remote::cloud::conflict::{self, Conflict, Pick};
 use fdl_core::remote::cloud::local::{self, Home, Link};
 use fdl_core::remote::cloud::status::*;

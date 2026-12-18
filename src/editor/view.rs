@@ -3392,7 +3392,7 @@ impl Editor {
                 // there, it is dragged as its handle would be: up or down the page, or to the side
                 // of another picture for a row (as Photos lifts a picture under a long press).
                 if crate::design::touch() && !self.read_only && matches!(self.core.kind_of(pos.block), Some(BlockKind::Image { .. })) {
-                    crate::phone::haptic(crate::phone::Haptic::Medium);
+                    crate::platform::haptic(crate::platform::Haptic::Medium);
                     window.focus(&self.focus, cx);
                     self.core.clear_block_sel();
                     self.set_caret(Pos::new(pos.block, 0), false);
@@ -3407,7 +3407,7 @@ impl Editor {
                 // A word with a wavy line: selected, its corrections over the menu, as a right click
                 // does (拼写和语法's 长按 on a phone).
                 if !self.read_only && self.spell_right_click(pos, self.rel(ev.position), window, cx) {
-                    crate::phone::haptic(crate::phone::Haptic::Medium);
+                    crate::platform::haptic(crate::platform::Haptic::Medium);
                     window.focus(&self.focus, cx);
                     self.touch.menu = false;
                     window.prevent_default();
@@ -3444,7 +3444,7 @@ impl Editor {
                 self.toolbar_hidden = false;
                 self.long_press = true;
                 self.long_word = Some((Pos::new(pos.block, r.start), Pos::new(pos.block, r.end)));
-                crate::phone::haptic(crate::phone::Haptic::Medium);
+                crate::platform::haptic(crate::platform::Haptic::Medium);
                 window.prevent_default();
                 cx.stop_propagation();
                 self.restart_blink(window, cx);

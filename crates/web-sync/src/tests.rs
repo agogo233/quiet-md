@@ -2,9 +2,9 @@
 //! library the desktop's way (`local::sync_folder`).
 
 use super::*;
-use fdl_core::remote::cloud::FakeCloud;
-use fdl_core::remote::cloud::local::{sign_in, sync_folder, turn_on};
-use fdl_core::remote::{Request, Response};
+use fdl_core::api::sync::remote::cloud::FakeCloud;
+use fdl_core::api::sync::remote::cloud::local::{sign_in, sync_folder, turn_on};
+use fdl_core::api::sync::remote::{Request, Response};
 
 const BASE: &str = "https://app.fake.test";
 
@@ -195,7 +195,7 @@ fn what_would_be_lost_is_known_offline_and_zipped() {
     s.web.apply(vec![Edit { path: new.clone(), ver: 0, bytes: Some(b"# new".to_vec()), dir: false }]).unwrap();
     // The browser's own folders count, the guides don't.
     Dir(local.join("Drafts")).write("a.md", b"draft").unwrap();
-    Dir(local.join(fdl_core::guides::folder_name(false))).write("Welcome.xml", b"guide").unwrap();
+    Dir(local.join(fdl_core::api::library::guides::folder_name(false))).write("Welcome.xml", b"guide").unwrap();
     // A library's own records aren't the person's files: neither listed nor zipped.
     Dir(local.join("Drafts")).write(".quiet/meta/abc/device.json", b"{}").unwrap();
     s.web.apply(vec![Edit { path: s.web.opened[0].path.join(".quiet/meta/abc/device.json"), ver: 0, bytes: Some(b"{}".to_vec()), dir: false }]).unwrap();
@@ -226,7 +226,7 @@ fn what_would_be_lost_is_known_offline_and_zipped() {
 #[test]
 fn a_stored_zip_has_the_names_and_checksums() {
     // 2026-12-05 07:46:30 here.
-    let t = fdl_core::time::local_to_unix(2026, 12, 5, 7, 46) as u64 + 30;
+    let t = fdl_core::api::util::time::local_to_unix(2026, 12, 5, 7, 46) as u64 + 30;
     let z = zip_stored(&[ZipFile { name: "笔记/a.md".into(), bytes: b"123456789".to_vec(), time: t }, ZipFile { name: "b.md".into(), bytes: vec![], time: 0 }]);
     // The first entry's CRC-32 of "123456789" is the standard check value.
     assert_eq!(u32::from_le_bytes(z[14..18].try_into().unwrap()), 0xCBF4_3926);
@@ -394,7 +394,7 @@ fn a_server_of_ones_own_pairs_and_syncs_with_a_token() {
     // A computer connected with the same key sees it.
     let desk_dir = temp("own-desk");
     let desk = Home::at(&desk_dir, OWN);
-    local::connect_in(&desk, cloud.clone(), &fdl_core::app_url::Connection::parse(&format!("{OWN}/pair#{KEY}")).unwrap(), "macos").unwrap();
+    local::connect_in(&desk, cloud.clone(), &fdl_core::api::util::app_url::Connection::parse(&format!("{OWN}/pair#{KEY}")).unwrap(), "macos").unwrap();
     let run = Run { home: &desk, http: cloud.clone(), token: desk.token().unwrap(), user: desk.load().user.unwrap().id, device: Device { id: "mac".into(), name: "Mac".into() }, stop: None, app: local::app_header("test") };
     let dest = temp("own-desk-files");
     local::download_to(&run, &lib.id, None, &dest).unwrap();
@@ -437,7 +437,7 @@ fn a_first_download_fetched_ahead_takes_it_and_asks_for_none_itself() {
             let body = serde_json::to_vec(&serde_json::json!({ "shas": g })).unwrap();
             let r = browser.send(Request { method: "POST".into(), url: a.url.clone(), headers: a.headers.clone(), body: Some(body) }).unwrap();
             assert_eq!(r.status, 200);
-            let got = fdl_core::remote::cloud::api::decode_batch(&r.body).unwrap();
+            let got = fdl_core::api::sync::remote::cloud::api::decode_batch(&r.body).unwrap();
             let bytes: usize = got.iter().map(|(_, _, b)| b.len()).sum();
             assert!(bytes <= (4 << 20) + (64 << 10), "{bytes} bytes in a request");
             size += bytes;
@@ -515,7 +515,7 @@ fn a_folder_renamed_here_or_elsewhere_syncs_on_under_its_new_name() {
 /// plaintext, the note in it as it was.
 #[test]
 fn a_folder_still_encrypted_opens_in_a_browser_with_the_recovery_code() {
-    use fdl_core::remote::cloud::e2ee::account::{DeviceKeys, setup};
+    use fdl_core::api::sync::remote::cloud::e2ee::account::{DeviceKeys, setup};
     let cloud = Arc::new(FakeCloud::new());
     let desk_home = temp("enc-desk-home");
     let desk = Home::at(&desk_home, BASE);
@@ -538,7 +538,7 @@ fn a_folder_still_encrypted_opens_in_a_browser_with_the_recovery_code() {
     let lib = libs.into_iter().find(|l| l.id == link.library).unwrap();
     assert_eq!(lib.name, "", "no keys here: the name stays sealed");
     assert!(matches!(web.open(&lib), Err(Error::Locked(_))), "not opened without the keys");
-    let other = fdl_core::remote::cloud::e2ee::recovery::RecoveryKey::from_bytes([9; 32]).words(false).join(" ");
+    let other = fdl_core::api::sync::remote::cloud::e2ee::recovery::RecoveryKey::from_bytes([9; 32]).words(false).join(" ");
     let Err(Error::Locked(m)) = web.recover(&other) else { panic!("refused") };
     assert!(m.starts_with("recovery: "), "{m}");
     web.recover(&rk.code().unwrap()).unwrap();

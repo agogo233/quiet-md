@@ -176,7 +176,7 @@ impl Workspace {
         match self.store.remove_folder(key) {
             // Its sync goes with it, the cloud's copy as it is: the link left behind kept the cloud folder off
             // 云端的其他文件夹 (synced here already), and the folder added again went up as a second one (#613).
-            Ok(()) => if !crate::cloud::web_client() && cx.try_global::<crate::cloud::Cloud>().is_some() && crate::cloud::Cloud::folder(key, cx).is_some_and(|f| f.library.is_some()) { crate::cloud::Cloud::set_folder(key, false, cx) },
+            Ok(()) => if !crate::platform::web_client() && cx.try_global::<crate::cloud::Cloud>().is_some() && crate::cloud::Cloud::folder(key, cx).is_some_and(|f| f.library.is_some()) { crate::cloud::Cloud::set_folder(key, false, cx) },
             Err(e) => self.show_toast_kind(ToastKind::Error, &crate::l10n::diagnostic(&e.to_string()), cx),
         }
         cx.defer(crate::app::settings::top_switched);

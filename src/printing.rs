@@ -38,17 +38,6 @@ pub async fn run(html: String, title: String, job: Job, parent: usize, cx: &mut 
     }
 }
 
-/// The GPUI window's native handle: its NSView on macOS (the print panel
-/// opens as its sheet), its HWND on Windows (owner of the print dialog).
-pub fn parent_of(window: &Window) -> usize {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    match HasWindowHandle::window_handle(window).ok().map(|h| h.as_raw()) {
-        Some(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
-        Some(RawWindowHandle::Win32(h)) => h.hwnd.get() as usize,
-        _ => 0,
-    }
-}
-
 #[cfg(target_os = "macos")]
 pub(crate) mod native {
     use super::*;

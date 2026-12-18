@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 use web_time::Instant;
+use crate::platform::{Haptic, haptic, system, text};
 
 /// The bar's height (UINavigationBar's).
 pub(crate) const BAR_H: f32 = 44.;
@@ -210,80 +211,6 @@ pub(crate) fn sheet_pan(id: &'static str, ev: &ScrollEvent, tall: bool, half: f3
         true
     })
 }
-
-/// The Taptic Engine's vocabulary (`UIFeedbackGenerator`).
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Haptic {
-    /// Something landed or crossed a line: a snap, a threshold, a button.
-    Light,
-    /// Something was picked up: a long press.
-    Medium,
-    /// A value ticked over: a switch, a detent.
-    Selection,
-    /// About to destroy something.
-    Warning,
-}
-
-/// A tap of the Taptic Engine (Android: the vibrator's haptic feedback); nothing on the desktop.
-pub fn haptic(kind: Haptic) {
-    #[cfg(target_os = "ios")]
-    gpui_platform_ios::ios::haptic(match kind {
-        Haptic::Light => gpui_platform_ios::ios::Haptic::Light,
-        Haptic::Medium => gpui_platform_ios::ios::Haptic::Medium,
-        Haptic::Selection => gpui_platform_ios::ios::Haptic::Selection,
-        Haptic::Warning => gpui_platform_ios::ios::Haptic::Warning,
-    });
-    #[cfg(target_os = "android")]
-    gpui_android::haptic(match kind {
-        Haptic::Light => gpui_android::Haptic::Light,
-        Haptic::Medium => gpui_android::Haptic::Medium,
-        Haptic::Selection => gpui_android::Haptic::Selection,
-        Haptic::Warning => gpui_android::Haptic::Warning,
-    });
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    let _ = kind;
-}
-
-/// The system settings an iOS app follows: Dynamic Type, Bold Text, Reduce
-/// Motion. Read from UIKit at most once a second (they change while the app
-/// is in the background); everywhere else they are at their defaults.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct System { pub text_scale: f32, pub bold: bool, pub reduce_motion: bool }
-
-pub fn system() -> System {
-    #[cfg(target_os = "ios")]
-    {
-        thread_local! { static SEEN: std::cell::Cell<Option<(Instant, System)>> = const { std::cell::Cell::new(None) }; }
-        if let Some((at, s)) = SEEN.get() && at.elapsed() < Duration::from_secs(1) { return s }
-        // Dynamic Type's accessibility sizes go past 3x; a page of text stays usable up to 2x.
-        let s = System { text_scale: gpui_platform_ios::ios::text_scale().clamp(0.8, 2.), bold: gpui_platform_ios::ios::bold_text_enabled(), reduce_motion: gpui_platform_ios::ios::reduce_motion_enabled() };
-        if SEEN.replace(Some((Instant::now(), s))).is_some_and(|(_, was)| was != s) { crate::themes::touch(); }
-        s
-    }
-    // Android: the system's font size (Settings › Display › Font size), read at most once a second.
-    #[cfg(target_os = "android")]
-    {
-        thread_local! { static SEEN: std::cell::Cell<Option<(Instant, System)>> = const { std::cell::Cell::new(None) }; }
-        if let Some((at, s)) = SEEN.get() && at.elapsed() < Duration::from_secs(1) { return s }
-        let s = System { text_scale: gpui_android::font_scale().clamp(0.8, 2.), bold: false, reduce_motion: false };
-        if SEEN.replace(Some((Instant::now(), s))).is_some_and(|(_, was)| was != s) { crate::themes::touch(); }
-        s
-    }
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    System { text_scale: 1., bold: false, reduce_motion: false }
-}
-
-/// A text size at the reader's Dynamic Type size (whole points).
-pub fn text(size: f32) -> f32 {
-    let k = system().text_scale;
-    if k == 1. { size } else { (size * k).round() }
-}
-
-/// Set by a shake of the device (and by devtools' `shake`): the note undoes its last edit.
-pub static SHAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Set by a tap on the status bar (and by devtools' `statustap`): the page shown scrolls to its top.
-pub static TO_TOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(test)]
 mod tests {

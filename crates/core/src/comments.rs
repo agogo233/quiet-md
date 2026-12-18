@@ -15,70 +15,8 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Block, BlockId, BlockKind, Document, RichText};
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Thread {
-    /// `c` and 12 base-36 digits (`new_id`), unique in its document.
-    pub id: String,
-    /// The words it is about: what was selected, refreshed on save to what the
-    /// anchor still covers (`refresh_quotes`), so a lost anchor shows the last.
-    pub quote: String,
-    /// 全文评论 (Feishu's `is_whole`): about the whole page, never anchored.
-    pub whole: bool,
-    pub solved: Option<Solved>,
-    /// The first is the comment itself.
-    pub replies: Vec<Reply>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Solved {
-    pub by: String,
-    /// Unix ms.
-    pub at: u64,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Reply {
-    /// `r` and 12 base-36 digits.
-    pub id: String,
-    pub author: String,
-    /// Unix ms.
-    pub at: u64,
-    pub edited: Option<u64>,
-    /// Inline content as a paragraph holds it: links and mentions too.
-    pub text: RichText,
-    /// 回应: (emoji, who), in the order given; one each per person and emoji.
-    pub reactions: Vec<(String, String)>,
-}
-
-impl Thread {
-    pub fn new(quote: String, whole: bool, author: &str, text: RichText) -> Thread {
-        Thread { id: new_id('c'), quote, whole, solved: None, replies: vec![Reply::new(author, text)] }
-    }
-    pub fn author(&self) -> &str { self.replies.first().map_or("", |r| r.author.as_str()) }
-    /// When it was made: its first reply's time.
-    pub fn at(&self) -> u64 { self.replies.first().map_or(0, |r| r.at) }
-    /// The last time anything in it happened, for sorting lists.
-    pub fn touched(&self) -> u64 {
-        self.replies.iter().map(|r| r.edited.unwrap_or(r.at)).chain(self.solved.as_ref().map(|s| s.at)).max().unwrap_or(0)
-    }
-    pub fn reply(&self, id: &str) -> Option<&Reply> { self.replies.iter().find(|r| r.id == id) }
-}
-
-impl Reply {
-    pub fn new(author: &str, text: RichText) -> Reply {
-        Reply { id: new_id('r'), author: author.to_string(), at: crate::time::now_ms(), edited: None, text, reactions: vec![] }
-    }
-
-    /// `who`'s `emoji` on this reply given, or taken back if it was there.
-    pub fn toggle_reaction(&mut self, who: &str, emoji: &str) {
-        match self.reactions.iter().position(|(e, w)| e == emoji && w == who) {
-            Some(i) => { self.reactions.remove(i); }
-            None => self.reactions.push((emoji.to_string(), who.to_string())),
-        }
-    }
-}
+use crate::model::{Reply, Thread};
+use crate::model::{Block, BlockId, BlockKind, Document};
 
 /// A name to sign comments with when none is set: the account's (`USER`, `USERNAME`).
 /// A reply's 回应 by emoji, in the order each was first given: who gave it.
@@ -95,18 +33,6 @@ pub fn valid_reaction(e: &str) -> bool { !e.is_empty() && e.len() <= 16 && !e.co
 
 pub fn system_author() -> String {
     ["USER", "USERNAME", "LOGNAME"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.trim().is_empty()).unwrap_or_else(|| "我".to_string())
-}
-
-/// A fresh id: `prefix` and 12 base-36 digits from a random UUID.
-pub fn new_id(prefix: char) -> String {
-    let mut n = uuid::Uuid::new_v4().as_u128();
-    let mut s = String::with_capacity(13);
-    s.push(prefix);
-    for _ in 0..12 {
-        s.push(char::from_digit((n % 36) as u32, 36).unwrap_or('0'));
-        n /= 36;
-    }
-    s
 }
 
 /// Whether `id` is one `new_id` could have made (what a file says is checked
@@ -572,7 +498,8 @@ fn merge_thread(b: Option<&Thread>, o: Thread, t: Thread) -> Thread {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Marks;
+    use crate::model::{Solved, new_id};
+    use crate::model::{Marks, RichText};
 
     fn para(s: &str) -> Block { Block::text(s) }
 

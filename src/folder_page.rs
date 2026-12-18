@@ -752,7 +752,7 @@ pub(crate) fn grid_of(s: &crate::store::Settings) -> bool { !(s.page_list || s.p
 
 /// 按类型: folders, documents, Markdown, 画板, then 数据表. Names order equals kinds.
 fn kind_class(e: &Entry) -> u8 {
-    use crate::store::DocKind;
+    use crate::doc_kind::DocKind;
     match e.meta.kind {
         _ if e.meta.folder.is_some() => 0,
         DocKind::Doc => if e.meta.markdown { 2 } else { 1 },
@@ -935,7 +935,7 @@ mod sort_tests {
 
     #[test]
     fn kinds_group_then_sort_names() {
-        use crate::store::DocKind;
+        use crate::doc_kind::DocKind;
         let mut folder = page("folder", "Same", 0, 0, 1, true);
         let doc = page("doc", "Same", 0, 0, 2, false);
         let mut md = page("md", "Same", 0, 0, 3, false);

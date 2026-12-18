@@ -14,7 +14,7 @@
 use super::{Error, Result, Sha, SyncRemote, blob_sha, safe_path};
 use crate::merge_file::{FileMerge, Kind, merge_file};
 pub use crate::library_files::{FOLDER_MARK, Local, marked_folder, placeholder, synced};
-use crate::library_files::{is_document, litter};
+use crate::library_files::is_document;
 use crate::vfs::{self, PathExt};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -49,10 +49,6 @@ pub const BATCH_COUNT: usize = 6 * 32;
 // ------------------------------------------------------------ what is synced
 
 
-fn stub_of(path: &str) -> String {
-    let (dir, name) = path.rsplit_once('/').map_or(("", path), |(d, n)| (d, n));
-    if dir.is_empty() { format!(".{name}.icloud") } else { format!("{dir}/.{name}.icloud") }
-}
 
 
 
@@ -144,24 +140,6 @@ pub struct Dir(pub PathBuf);
 
 fn local(path: &Path, e: std::io::Error) -> Error { Error::Local(format!("{}: {e}", path.display())) }
 
-impl Dir {
-    /// An empty folder's mark coming in ([`FOLDER_MARK`]): the folder, and no file. False for
-    /// anything else (a mark with something in it is a file someone put there, kept as it is).
-    fn make_folder(&self, path: &str, bytes: &[u8]) -> Result<bool> {
-        let Some(d) = marked_folder(path).filter(|_| bytes.is_empty()) else { return Ok(false) };
-        let d = self.0.join(d);
-        vfs::create_dir_all(&d).map_err(|e| local(&d, e))?;
-        Ok(true)
-    }
-
-    /// A file coming from the remote in the place of an iCloud placeholder: the placeholder goes
-    /// first, or iCloud keeps both (`name 2`). Its file was unchanged here ([`scan`]), so what
-    /// iCloud held is what the remote replaces.
-    fn unstub(&self, path: &str) {
-        let stub = self.0.join(stub_of(path));
-        if stub.fs_is_file() { let _ = vfs::remove_file(&stub); }
-    }
-}
 
 impl Folder for Dir {
     fn root(&self) -> Option<&Path> { Some(&self.0) }
@@ -173,26 +151,11 @@ impl Folder for Dir {
         vfs::read(&p).map_err(|e| local(&p, e))
     }
 
-    fn write(&self, path: &str, bytes: &[u8]) -> Result<()> {
-        if self.make_folder(path, bytes)? { return Ok(()) }
-        let p = self.0.join(path);
-        if let Some(dir) = p.parent() { vfs::create_dir_all(dir).map_err(|e| local(dir, e))? }
-        self.unstub(path);
-        // A link here: its file takes the contents, and the link stays (`store::links`).
-        let p = crate::store::links::contents(&p).map_err(|e| Error::Local(format!("{}: {e}", p.display())))?;
-        crate::store::write_atomic(&p, bytes).map_err(|e| Error::Local(format!("{}: {e}", p.display())))
-    }
+    fn write(&self, path: &str, bytes: &[u8]) -> Result<()> { crate::library_files::write(&self.0, path, bytes, false).map_err(Error::Local) }
 
     /// Ordered before its rename (a power cut leaves no file or the whole one, never a torn one),
     /// without waiting for the drive: that is `settle`'s, once for the batch.
-    fn write_batched(&self, path: &str, bytes: &[u8]) -> Result<()> {
-        if self.make_folder(path, bytes)? { return Ok(()) }
-        let p = self.0.join(path);
-        if let Some(dir) = p.parent() { vfs::create_dir_all(dir).map_err(|e| local(dir, e))? }
-        self.unstub(path);
-        let p = crate::store::links::contents(&p).map_err(|e| Error::Local(format!("{}: {e}", p.display())))?;
-        crate::store::write_atomic_with(&p, bytes, false, crate::store::Flush::Ordered).map_err(|e| Error::Local(format!("{}: {e}", p.display())))
-    }
+    fn write_batched(&self, path: &str, bytes: &[u8]) -> Result<()> { crate::library_files::write(&self.0, path, bytes, true).map_err(Error::Local) }
 
     /// The batch's folders' entries ordered, then one full sync, which takes the drive's cache with it.
     /// Windows and the web have no folder sync (a folder doesn't open as a file there): each file
@@ -202,9 +165,9 @@ impl Folder for Dir {
     #[cfg(unix)]
     fn settle(&self, paths: &[String]) -> Result<()> {
         let dirs: BTreeSet<PathBuf> = paths.iter().filter_map(|p| self.0.join(p).parent().map(Path::to_path_buf)).filter(|d| d.fs_is_dir()).collect();
-        let sync = |d: &Path, flush| vfs::File::open(d).and_then(|f| crate::store::sync_file(&f, flush)).map_err(|e| local(d, e));
-        for d in &dirs { sync(d, crate::store::Flush::Ordered)? }
-        sync(&self.0, crate::store::Flush::Full)
+        let sync = |d: &Path, flush| vfs::File::open(d).and_then(|f| crate::disk::sync_file(&f, flush)).map_err(|e| local(d, e));
+        for d in &dirs { sync(d, crate::disk::Flush::Ordered)? }
+        sync(&self.0, crate::disk::Flush::Full)
     }
 
     fn write_parts(&self, path: &str, fill: &mut dyn FnMut(&mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()>) -> Result<()> {
@@ -213,13 +176,10 @@ impl Folder for Dir {
             fill(&mut |b| { all.extend_from_slice(b); Ok(()) })?;
             return self.write(path, &all)
         }
-        let p = self.0.join(path);
-        if let Some(dir) = p.parent() { vfs::create_dir_all(dir).map_err(|e| local(dir, e))? }
-        self.unstub(path);
-        let p = crate::store::links::contents(&p).map_err(|e| Error::Local(format!("{}: {e}", p.display())))?;
+        let p = crate::library_files::landing(&self.0, path).map_err(Error::Local)?;
         // The remote's error (a piece that didn't come) stops the write and is the one returned.
         let mut failed = None;
-        let r = crate::store::write_atomic_stream(&p, &mut |w| {
+        let r = crate::disk::write_atomic_stream(&p, &mut |w| {
             match fill(&mut |b| w.write_all(b).map_err(|e| local(&p, e))) {
                 Ok(()) => Ok(()),
                 Err(e) => { failed = Some(e); Err(std::io::Error::other("stopped")) }
@@ -229,28 +189,10 @@ impl Folder for Dir {
         r.map_err(|e| Error::Local(format!("{}: {e}", p.display())))
     }
 
-    /// Folders left empty go too, unless they are to stay ([`FOLDER_MARK`]: written after the
-    /// round's removals). A mark removed takes its folder if nothing but litter is left in it.
-    fn remove(&self, path: &str) -> Result<()> {
-        let p = self.0.join(path);
-        if let Some(d) = marked_folder(path) && !p.fs_exists() {
-            let d = self.0.join(d);
-            let left: Vec<_> = vfs::read_dir(&d).into_iter().flatten().flatten().collect();
-            if !left.iter().all(|e| e.file_name().to_str().is_some_and(litter)) { return Ok(()) }
-            for e in left { let _ = vfs::remove_file(e.path()); }
-        }
-        self.unstub(path);
-        match vfs::remove_file(&p) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(local(&p, e)),
-            _ => {}
-        }
-        let mut dir = p.parent();
-        while let Some(d) = dir && d != self.0 && vfs::remove_dir(d).is_ok() { dir = d.parent() }
-        Ok(())
-    }
+    fn remove(&self, path: &str) -> Result<()> { crate::library_files::remove(&self.0, path).map_err(Error::Local) }
 
     fn exists(&self, path: &str) -> bool {
-        self.0.join(path).fs_exists() || self.0.join(stub_of(path)).fs_is_file() || marked_folder(path).is_some_and(|d| self.0.join(d).fs_is_dir())
+        self.0.join(path).fs_exists() || self.0.join(crate::library_files::stub_of(path)).fs_is_file() || marked_folder(path).is_some_and(|d| self.0.join(d).fs_is_dir())
     }
 }
 
@@ -387,7 +329,7 @@ impl State {
         // A round that changed nothing (every focus pulls each folder) leaves the file as it is:
         // no rewrite, no full flush of the disk.
         if vfs::read(&p).is_ok_and(|b| b == bytes) { return Ok(()) }
-        crate::store::write_atomic(&p, &bytes).map_err(|e| Error::Local(format!("{}: {e}", p.display())))
+        crate::disk::write_atomic(&p, &bytes).map_err(|e| Error::Local(format!("{}: {e}", p.display())))
     }
 }
 
@@ -1173,14 +1115,14 @@ fn base_blob(dir: &Path, remote: &dyn SyncRemote, sha: &str) -> Result<Vec<u8>> 
 fn keep_base_batched(dir: &Path, o: &Options, path: &str, sha: &str, bytes: &[u8]) {
     if !o.merger.mergeable(path) { return }
     let d = dir.join(BASES);
-    if vfs::create_dir_all(&d).is_ok() && !d.join(sha).fs_is_file() { let _ = crate::store::write_atomic_with(&d.join(sha), bytes, false, crate::store::Flush::Ordered); }
+    if vfs::create_dir_all(&d).is_ok() && !d.join(sha).fs_is_file() { let _ = crate::disk::write_atomic_with(&d.join(sha), bytes, false, crate::disk::Flush::Ordered); }
 }
 
 /// A mergeable file's contents kept as a future base.
 fn keep_base(dir: &Path, o: &Options, path: &str, sha: &str, bytes: &[u8]) {
     if !o.merger.mergeable(path) { return }
     let d = dir.join(BASES);
-    if vfs::create_dir_all(&d).is_ok() && !d.join(sha).fs_is_file() { let _ = crate::store::write_atomic(&d.join(sha), bytes); }
+    if vfs::create_dir_all(&d).is_ok() && !d.join(sha).fs_is_file() { let _ = crate::disk::write_atomic(&d.join(sha), bytes); }
 }
 
 /// `name`, or `name (2)`, `name (3)` … before the extension, whichever is free.

@@ -955,7 +955,7 @@ pub fn build_runs(
             }
             if m.code && !spec.mono {
                 // iOS's Bold Text: the body a step heavier.
-                font.weight = if m.bold { bold_weight() } else if crate::phone::system().bold { FontWeight::MEDIUM } else { FontWeight::NORMAL };
+                font.weight = if m.bold { bold_weight() } else if crate::platform::system().bold { FontWeight::MEDIUM } else { FontWeight::NORMAL };
             }
             let background_color = mark_bg(spec, m);
             let fonts = match &spec.font_runs { Some(f) => f(&text.text[a..b]), None => vec![(b - a, font)] };

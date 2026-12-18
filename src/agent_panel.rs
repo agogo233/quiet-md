@@ -38,12 +38,6 @@ pub struct Block { pub title: Option<String>, pub text: String }
 fn blocks_json(blocks: &[Block]) -> String {
     serde_json::Value::Array(blocks.iter().map(|b| match &b.title { Some(t) => serde_json::json!({ "text": b.text, "title": t }), None => serde_json::json!({ "text": b.text }) }).collect()).to_string()
 }
-/// The page embeds the app (`window.QUIET_MD_EMBED`): an agent's panel.
-#[cfg_attr(not(target_family = "wasm"), allow(dead_code))]
-pub fn embedded() -> bool {
-    #[cfg(target_family = "wasm")] { crate::web::embedded() }
-    #[cfg(not(target_family = "wasm"))] { false }
-}
 
 #[cfg(target_family = "wasm")]
 mod host {
@@ -299,7 +293,7 @@ pub fn marks(doc: &str) -> Vec<crate::editor::core::Selection> {
 /// 设置 › 编辑 › 划选自动作为上下文, in an agent's panel only (None elsewhere): its name and what it
 /// says (`mac`: ⌘ to add, else Ctrl). The selection is the context (2026-12-14); this turns it off.
 pub fn live_context_setting(mac: bool) -> Option<(SharedString, SharedString)> {
-    if !embedded() { return None }
+    if !crate::platform::embedded() { return None }
     let host = host_name();
     let key = if mac { "⌘" } else { "Ctrl" };
     Some((crate::l10n::tr("划选自动作为上下文", "Selection as context").into(), crate::localized_format!("选中的文字、表格和画板内容会自动交给 {}，按住 {} 再选可以附上多段。关闭后 {} 只知道打开的是哪篇文档。", "What you select in text, tables and boards goes to {} as context; hold {} to add more. When off, {} only knows which document is open.", host, key, host).into()))
@@ -312,7 +306,7 @@ pub fn host_name() -> &'static str { if host::call("isClaude", None).is_some_and
 /// composer): a click lists them, each with × to let it go, and 全部清除. With it, unseen, what
 /// watches the presses (`pressed`) wherever they land in the window; keys are watched from `start`.
 pub fn attached_bar(window: &Window) -> Option<AnyElement> {
-    if !embedded() { return None }
+    if !crate::platform::embedded() { return None }
     let watch = canvas(|_, _, _| (), |_, _, window, _| window.on_mouse_event(|ev: &MouseDownEvent, phase, _, cx| {
         if phase == DispatchPhase::Capture && !BAR_AT.with(|b| b.get()).is_some_and(|b| b.contains(&ev.position)) { pressed(&ev.modifiers, cx) }
     }))

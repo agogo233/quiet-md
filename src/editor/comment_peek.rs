@@ -106,7 +106,7 @@ impl Editor {
     pub(super) fn hold_comment(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         if !crate::design::touch() && !self.touch.on { return false }
         let Some(id) = self.comment_under(p) else { return false };
-        crate::phone::haptic(crate::phone::Haptic::Medium);
+        crate::platform::haptic(crate::platform::Haptic::Medium);
         self.touch.menu = false;
         self.cm.peek.pending = None;
         self.set_peek(Some(id), cx);

@@ -22,7 +22,8 @@
 //! the sidebar's footer offers to sign in (src/sidebar.rs).
 
 use super::{Cloud, Keep};
-use fdl_core::remote::cloud::api::{self, DeletedLibrary, Export, FileVersion, Library, Session, Usage, User};
+use fdl_core::object_model::FileVersion;
+use fdl_core::remote::cloud::api::{self, DeletedLibrary, Export, Library, Session, Usage, User};
 use fdl_core::remote::cloud::conflict::{self, Conflict, Pick};
 use fdl_core::remote::cloud::status::*;
 use fdl_core::vfs::{self, PathExt};
@@ -111,12 +112,12 @@ impl Page {
 fn use_device(d: &serde_json::Value) {
     let (Some(id), Some(name)) = (d.get("id").and_then(|v| v.as_str()), d.get("name").and_then(|v| v.as_str())) else { return };
     if id.is_empty() { return }
-    let f = fdl_core::store::local_data_dir().join("device.json");
+    let f = fdl_core::app_dirs::local_data_dir().join("device.json");
     if vfs::read(&f).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).is_none_or(|v| v.get("id").and_then(|i| i.as_str()) != Some(id)) {
         if let Some(dir) = f.parent() { let _ = vfs::create_dir_all(dir); }
         let _ = vfs::write(&f, serde_json::to_vec_pretty(&serde_json::json!({ "id": id, "name": name, "platform": "web" })).expect("encodes"));
     }
-    fdl_core::store::set_device_name(name);
+    fdl_core::device::set_device_name(name);
 }
 
 /// A file of the worker's OPFS copy (`quiet/<path>`), read by the page itself.
@@ -184,11 +185,6 @@ const CLOUD_DIR: &str = "quiet";
 const CLOUD_ROOT: &str = "/Cloud";
 /// Folders only in this browser (crates/web-sync `LOCAL`): kept, never synced.
 const LOCAL_ROOT: &str = "/Local";
-
-/// The page is the web client (web/cloud.html sets `QUIET_CLOUD`), not the site's demo.
-pub fn active() -> bool {
-    web_sys::window().and_then(|w| Reflect::get(&w, &"QUIET_CLOUD".into()).ok()).is_some_and(|v| v.is_truthy())
-}
 
 fn get(o: &JsValue, k: &str) -> JsValue { Reflect::get(o, &k.into()).unwrap_or(JsValue::UNDEFINED) }
 fn set(o: &Object, k: &str, v: &JsValue) { let _ = Reflect::set(o, &k.into(), v); }
@@ -566,7 +562,7 @@ fn tidy_devices(cx: &mut App) {
     shared.each(|s| {
         if !due.iter().any(|k| k == s.key()) { return }
         PAGE.with(|p| p.borrow_mut().tidied.insert(s.key().to_string()));
-        let me = fdl_core::store::device().id;
+        let me = fdl_core::device::device().id;
         for d in s.devices().into_iter().filter(|d| d.device.id != me && d.device.name.trim().is_empty() && matches!(d.device.platform.as_str(), "" | "unknown")) {
             if let Err(e) = s.retire_device(&d.device.id) { log::warn!("cloud: device {}: {e}", d.device.id) }
         }
@@ -576,7 +572,7 @@ fn tidy_devices(cx: &mut App) {
 /// What the editor wrote since the last look, to the worker.
 fn send_edits() {
     // The folders and their conflict records; the page's own files (settings, locks) stay here.
-    let roots = fdl_core::store::local_data_dir().join("roots");
+    let roots = fdl_core::app_dirs::local_data_dir().join("roots");
     let moves = PAGE.with(|p| p.borrow().moves.clone());
     let mut journal: Vec<PathBuf> = vfs::take_journal().into_iter().map(|p| moves.iter().fold(p, |p, (a, b)| moved_under(&p, a, b).unwrap_or(p)))
         .filter(|p| p.starts_with(CLOUD_ROOT) || p.starts_with(LOCAL_ROOT) || p.starts_with(&roots)).collect();
@@ -642,7 +638,7 @@ fn notice_closed(cx: &mut App) {
 /// The status from what the worker said and the sidebar's folders.
 fn rebuild(cx: &mut App) {
     let tops = cx.global::<crate::shared_store::SharedStore>().shown_tops();
-    let data = fdl_core::store::local_data_dir();
+    let data = fdl_core::app_dirs::local_data_dir();
     let mut pending = std::collections::BTreeMap::new();
     let status = PAGE.with(|p| {
         let p = p.borrow();
@@ -742,7 +738,7 @@ async fn clear_copies() {
     let Ok(p) = js_call(&root, "getDirectoryHandle", &[CLOUD_DIR.into()]) else { return };
     // Never made here (no folder synced): nothing to clear.
     let Ok(dir) = JsFuture::from(js_sys::Promise::from(p)).await else { return };
-    let keep = fdl_core::store::local_data_dir().join("device.json").to_string_lossy().trim_start_matches('/').to_string();
+    let keep = fdl_core::app_dirs::local_data_dir().join("device.json").to_string_lossy().trim_start_matches('/').to_string();
     for wait in [0, 50, 150, 300, 600, 1000, 1500, 2000, 3000, 4000] {
         sleep(wait).await;
         match clear_except(dir.clone(), String::new(), &keep).await {
@@ -1135,7 +1131,7 @@ pub fn saved(_: &Path, _: &mut App) {}
 pub fn watched(_: &Path, _: &mut App) -> bool { false }
 pub fn focused(_: &mut App) { post("focus", |_| {}); refresh_account() }
 
-pub fn conflicts(key: &str, path: &str) -> Vec<(PathBuf, Conflict)> { conflict::load(&fdl_core::store::local_data_dir(), key, path) }
+pub fn conflicts(key: &str, path: &str) -> Vec<(PathBuf, Conflict)> { conflict::load(&fdl_core::app_dirs::local_data_dir(), key, path) }
 
 /// The pick applies to the page's file; both the file and the record's removal go to the worker as edits.
 pub fn resolve(record: &Path, keep: Keep, cx: &mut App) -> anyhow::Result<()> {

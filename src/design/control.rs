@@ -96,7 +96,7 @@ impl RenderOnce for Switch {
         let caller = std::mem::take(d.style());
         // Touch: the Taptic Engine ticks as it is thrown.
         let off = self.disabled;
-        let d = d.on_mouse_down(MouseButton::Left, move |_, _, _| if !off { crate::phone::haptic(crate::phone::Haptic::Selection) }).flex_none().w(px(g.switch_w)).h(px(h)).px(px(1.)).rounded_full().flex().items_center()
+        let d = d.on_mouse_down(MouseButton::Left, move |_, _, _| if !off { crate::platform::haptic(crate::platform::Haptic::Selection) }).flex_none().w(px(g.switch_w)).h(px(h)).px(px(1.)).rounded_full().flex().items_center()
             .bg(mix(track_of(false), track_of(true), t)).shadow(shadow::xs()).when(self.disabled, |d| d.opacity(0.5))
             .child(div().ml(px(travel * t)).size(px(g.thumb)).rounded_full().bg(mix(thumb_of(false), thumb_of(true), t)));
         // `border border-transparent` in place of the 1pt inset, so `aria-invalid` can colour it

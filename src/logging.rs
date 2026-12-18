@@ -31,19 +31,24 @@ pub fn append(line: &str) {
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path()) { let _ = writeln!(f, "[{secs}] {line}"); }
 }
 
+/// A family no system has: what the text system falls back to (`fonts::resolves` asks for it).
+/// GPUI warns of it each time; the log leaves that out (#660's log read like a font was missing).
+pub const NO_SUCH_FAMILY: &str = "Quiet: no such family";
+
 struct Logger;
 
 impl log::Log for Logger {
     fn enabled(&self, m: &log::Metadata) -> bool { m.level() <= log::Level::Warn || m.target().starts_with("quiet_md") }
     fn log(&self, r: &log::Record) {
         // fonts::resolves asks on purpose for a family no system has; GPUI's warning of it is noise.
-        if self.enabled(r.metadata()) && !(r.level() == log::Level::Warn && r.args().to_string().contains(crate::fonts::NO_SUCH_FAMILY)) { write(&format!("{} {}: {}", r.level(), r.target(), r.args())); }
+        if self.enabled(r.metadata()) && !(r.level() == log::Level::Warn && r.args().to_string().contains(NO_SUCH_FAMILY)) { write(&format!("{} {}: {}", r.level(), r.target(), r.args())); }
     }
     fn flush(&self) {}
 }
 
 /// Opens the log (trimmed when large), captures `log` records (GPUI's
-/// included) and panics. Falls back to the temp directory when the usual one
+/// included) and panics (`crash::install`, called right after, keeps a structured
+/// record of them too). Falls back to the temp directory when the usual one
 /// cannot be created; never fails the launch.
 pub fn init() {
     let open = |dir: PathBuf| -> std::io::Result<File> {
@@ -62,8 +67,6 @@ pub fn init() {
         write(&format!("PANIC {info}\n{}\n{}", std::backtrace::Backtrace::force_capture(), frames()));
         default(info);
     }));
-    // A structured record of the same panic (and the handlers for crashes that are not panics).
-    crate::crash::install();
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
     write(&format!("start Quiet {} ({exe})", env!("CARGO_PKG_VERSION")));
 }

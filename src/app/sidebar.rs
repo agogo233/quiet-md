@@ -44,7 +44,7 @@ impl Workspace {
                 .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(crate::l10n::tr("登录", "Sign in")))
                 // In a browser, the ways to sign in (设置 › 同步) rather than Google at once: where
                 // accounts.google.com doesn't load (mainland China), 用邮箱登录 is right there.
-                .on_click(cx.listener(|w, _, _, cx| if crate::cloud::web_client() { w.open_settings(crate::settings::Page::Sync, cx); cx.notify() } else { crate::cloud::Cloud::sign_in(cx) })),
+                .on_click(cx.listener(|w, _, _, cx| if crate::platform::web_client() { w.open_settings(crate::settings::Page::Sync, cx); cx.notify() } else { crate::cloud::Cloud::sign_in(cx) })),
         }
     }
 
@@ -261,7 +261,7 @@ impl Workspace {
         };
         let some = self.batch.as_ref().is_some_and(|b| !b.is_empty());
         // The web client and iOS: who is signed in, shadcn's NavUser, 设置 in its menu (`account_row`).
-        let nav_user = crate::cloud::web_client() || crate::cloud::sync_first();
+        let nav_user = crate::platform::web_client() || crate::cloud::sync_first();
         // 设置; in 设置 the same row reads 返回 (`settings.rs`), so one spot toggles.
         let footer = div()
             .flex_none()

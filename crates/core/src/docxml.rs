@@ -169,13 +169,14 @@ pub fn parse_with_ids(xml: &str) -> Result<(Document, BlockIds)> {
 }
 
 /// `<comments>`: one `<comment>` a thread, its `<reply>`s inside (comments.md 3).
-fn comments_of(e: &Element) -> Vec<crate::comments::Thread> {
-    use crate::comments::{Reply, Solved, Thread, parse_iso, valid_id};
+fn comments_of(e: &Element) -> Vec<crate::model::Thread> {
+    use crate::model::{Reply, Solved, Thread};
+    use crate::comments::{parse_iso, valid_id};
     let mut out: Vec<Thread> = vec![];
     for c in e.children.iter().filter_map(|n| if let Node::El(c) = n && c.name == "comment" { Some(c) } else { None }) {
         let Some(id) = c.attr("id").filter(|id| valid_id(id) && !out.iter().any(|t| t.id == *id)) else { continue };
         let replies: Vec<Reply> = c.children.iter().filter_map(|n| if let Node::El(r) = n && r.name == "reply" { Some(r) } else { None }).map(|r| Reply {
-            id: r.attr("id").filter(|i| valid_id(i)).map_or_else(|| crate::comments::new_id('r'), str::to_string),
+            id: r.attr("id").filter(|i| valid_id(i)).map_or_else(|| crate::model::new_id('r'), str::to_string),
             author: r.attr("author").unwrap_or_default().to_string(),
             at: r.attr("at").and_then(parse_iso).unwrap_or(0),
             edited: r.attr("edited").and_then(parse_iso),
@@ -200,7 +201,7 @@ fn comments_of(e: &Element) -> Vec<crate::comments::Thread> {
     out
 }
 
-fn write_comments(threads: &[crate::comments::Thread], s: &mut String) {
+fn write_comments(threads: &[crate::model::Thread], s: &mut String) {
     use crate::comments::iso;
     if threads.is_empty() { return }
     s.push_str("<comments>\n");

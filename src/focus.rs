@@ -90,7 +90,7 @@ pub(crate) fn lights(window: &Window, alpha: f32) {
     unsafe {
         use objc::runtime::{NO, Object, YES};
         use objc::{msg_send, sel, sel_impl};
-        let handle = crate::printing::parent_of(window);
+        let handle = crate::platform::handle_of(window);
         if handle == 0 { return }
         let win: *mut Object = msg_send![handle as *mut Object, window];
         if win.is_null() { return }

@@ -46,7 +46,7 @@ impl Workspace {
             Ok(()) => {
                 if let Some(e) = self.entries.edit().iter_mut().find(|e| e.id == id) { e.meta.locked = on; }
                 self.follow_lock(cx);
-                crate::phone::haptic(crate::phone::Haptic::Selection);
+                crate::platform::haptic(crate::platform::Haptic::Selection);
                 self.show_toast(if on { tr("已锁定", "Locked") } else { tr("已解锁", "Unlocked") }, cx);
             }
             Err(e) => self.show_toast_kind(ToastKind::Error, &message(&e).unwrap_or_else(|| crate::l10n::diagnostic(&e.to_string())), cx),

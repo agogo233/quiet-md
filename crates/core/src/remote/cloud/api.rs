@@ -4,11 +4,12 @@
 //! sides can't drift.
 
 use super::super::{Error, Sha};
+use crate::object_model::FileVersion;
 use serde::{Deserialize, Serialize};
 
 /// `Quiet-Protocol` sent with every request.
 pub const PROTOCOL: u32 = 4;
-/// The folder format a commit may carry (`store::FORMAT`).
+/// The folder format a commit may carry (`library_paths::FORMAT`).
 pub const FORMAT: u32 = 6;
 /// The largest request or response body for one object.
 pub const MAX_REQUEST_BYTES: u64 = 32 * 1024 * 1024;
@@ -615,15 +616,6 @@ pub struct LogEntry {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct History { pub versions: Vec<FileVersion> }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FileVersion {
-    pub commit: Sha,
-    /// None: removed in this commit.
-    pub sha: Option<Sha>,
-    pub size: u64,
-    pub time: u64,
-    pub device_name: String,
-}
 
 /// `POST /v1/libraries/:id/restore` → [`Head`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

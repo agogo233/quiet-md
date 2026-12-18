@@ -579,7 +579,7 @@ impl Editor {
     pub(super) fn hold_link(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         if !crate::design::touch() { return false }
         let Some(lr) = self.link_under(p) else { return false };
-        crate::phone::haptic(crate::phone::Haptic::Medium);
+        crate::platform::haptic(crate::platform::Haptic::Medium);
         self.touch.menu = false;
         self.link_ui.held = Some(lr);
         cx.notify();

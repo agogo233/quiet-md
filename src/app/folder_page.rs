@@ -253,7 +253,7 @@ impl Workspace {
         let pick = |id: SharedString, label: SharedString, on: bool, spec: Option<SortSpec>| {
             let f = folder.clone();
             MenuItem::new(id).label(label).checked(on).on_click(cx.listener(move |w, _, _, cx| {
-                crate::phone::haptic(crate::phone::Haptic::Selection);
+                crate::platform::haptic(crate::platform::Haptic::Selection);
                 w.set_folder_sort(&f, spec, cx);
             })).into_any_element()
         };
@@ -308,7 +308,7 @@ impl Workspace {
         e.meta.modified.hash(&mut stamp);
         crate::prefs::feishu().hash(&mut stamp);
         // a 数据库's rows live in its file, saved apart from the index: its time is the card's too
-        let file_time = (e.meta.kind == crate::store::DocKind::Table).then(|| self.store.file_path(&e.id).and_then(|p| modified(&p))).flatten();
+        let file_time = (e.meta.kind == crate::doc_kind::DocKind::Table).then(|| self.store.file_path(&e.id).and_then(|p| modified(&p))).flatten();
         file_time.hash(&mut stamp);
         // and a page's embedded tables: a row changed there redraws the card
         let cached_tables = self.folder_page.thumbs.borrow().get(&e.id).map(|(_, t, _)| tables_time(&t.tables)).unwrap_or(0);
@@ -367,7 +367,7 @@ impl Workspace {
         let doc = { let _s = crate::devtools::span("thumb-load"); self.store.load(e.note.as_deref().unwrap_or(&e.id)) };
         let loaded = doc.as_ref().map(|doc| {
             // a table file: its grid, the card's whole face (its title is the card's)
-            if e.meta.kind == crate::store::DocKind::Table {
+            if e.meta.kind == crate::doc_kind::DocKind::Table {
                 return doc.blocks.iter().filter_map(|b| match &b.kind {
                     BlockKind::DataTable(r) => { let g = card_grid(r, false)?; let copy = b.clone(); grids.insert(copy.id, g); Some(copy) }
                     _ => None,
@@ -692,12 +692,12 @@ impl Workspace {
                     .when_some(e.icon.as_ref(), |d, emoji| d.child(div().flex_none().text_size(px(14.)).line_height(px(20.)).child(emoji.clone())))
                     .child(div().min_w_0().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::BOLD).child(e.title.clone())));
                 // A 画板: its board, drawn to fit the rest of the card.
-                if e.meta.kind == crate::store::DocKind::Board {
+                if e.meta.kind == crate::doc_kind::DocKind::Board {
                     let board = thumb.blocks.iter().find_map(|b| match &b.kind { BlockKind::Board(bd) => Some(bd.clone()), _ => None }).unwrap_or_default();
                     return p.child(canvas(|_, _, _| {}, move |bounds, _, window, cx| crate::board::render::paint_card(&board, bounds, window, cx)).flex_1().w_full());
                 }
                 // A 数据库: its grid's top-left, the rows the card has room for.
-                if e.meta.kind == crate::store::DocKind::Table {
+                if e.meta.kind == crate::doc_kind::DocKind::Table {
                     return p.children(thumb.blocks.first().and_then(|b| thumb.grids.get(&b.id)).map(|g| g.element(bs::scale(), h - pad - 28.)));
                 }
                 for (i, block) in thumb.blocks.iter().enumerate() {

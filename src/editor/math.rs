@@ -10,7 +10,6 @@ use gpui::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::{LazyLock, Mutex};
 
 /// `.katex { font-size: 18px }`.
 pub const FONT_PX: f32 = 18.;
@@ -51,22 +50,7 @@ pub fn load_fonts(cx: &App) {
     let _ = cx.text_system().add_fonts(fonts);
 }
 
-static SVGS: LazyLock<Mutex<HashMap<String, Vec<u8>>>> = LazyLock::new(Default::default);
-
-pub fn svg_asset(path: &str) -> Option<Vec<u8>> {
-    SVGS.lock().ok()?.get(path).cloned()
-}
-
-fn register_svg(markup: String) -> SharedString {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    markup.hash(&mut h);
-    let key = format!("{SVG_PREFIX}{:016x}.svg", h.finish());
-    if let Ok(mut m) = SVGS.lock() {
-        m.entry(key.clone()).or_insert_with(|| markup.into_bytes());
-    }
-    key.into()
-}
+fn register_svg(markup: String) -> SharedString { crate::assets::generated(SVG_PREFIX, markup) }
 
 #[derive(Clone)]
 enum Item {

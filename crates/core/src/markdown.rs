@@ -1884,9 +1884,7 @@ fn indent(s: &str, prefix: &str) -> String {
         .join("\n")
 }
 
-/// An empty paragraph in a Markdown file: a line a reader would skip shows
-/// as a blank line everywhere (Obsidian, Typora, GitHub) written this way.
-pub const BLANK: &str = "&nbsp;";
+use crate::paste::BLANK;
 
 /// `s` with its last character as a character reference when it is a space
 /// (a no-break space, a tab): a reader drops the end of a line's spaces, and

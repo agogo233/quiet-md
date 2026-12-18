@@ -24,7 +24,7 @@ pub fn choosing(s: &CloudStatus) -> bool {
 /// Without [`crate::cloud::selfhost_entries`] only while on one already (to go back to Quiet's).
 pub fn shows_chooser(s: &CloudStatus) -> bool {
     let on = crate::cloud::selfhost_entries();
-    if crate::cloud::web_client() { return on && s.server.is_none() && (choosing(s) || matches!(s.account, AccountState::SignedOut | AccountState::SigningIn)) }
+    if crate::platform::web_client() { return on && s.server.is_none() && (choosing(s) || matches!(s.account, AccountState::SignedOut | AccountState::SigningIn)) }
     s.server.is_some() || on && (choosing(s) || matches!(s.account, AccountState::SignedOut | AccountState::SigningIn))
 }
 
@@ -46,7 +46,7 @@ pub fn setup(s: &CloudStatus, on: &OnAct, inputs: Option<Inputs>) -> Div {
     let (connect, token, domain, connect_open, domain_open) = inputs.map_or((None, None, None, false, false), |i| (Some(i.connect), Some(i.token), Some(i.domain), i.connect_open, i.domain_open));
     let failure = match &s.setup { Some(Setup::Failed { message }) => Some(Notice::new(message.clone()).title(tr("没能完成", "That didn’t work")).action(Button::outline("sync-own-dismiss").sized(ButtonSize::Sm).label(tr("知道了", "OK")).on_click(send(on, Act::DismissSetup)))), _ => None };
     let offered = match &s.setup { Some(Setup::Offer { link }) => offer(link, on), _ => None };
-    let deploys = !phone_like() && !crate::cloud::web_client();
+    let deploys = !phone_like() && !crate::platform::web_client();
     // an address with no key: where the key comes from, the box for a link in it
     if let Some(Setup::Address { base, cloudflare }) = &s.setup { return div().w_full().flex().flex_col().gap(px(g.section_gap)).children(offered).children(failure).child(address_card(base, *cloudflare, on, connect, busy, true)) }
     let connect_row = div().w_full().px(px(g.item_px)).py(px(g.item_py)).flex().flex_col().gap(px(10.))

@@ -29,7 +29,7 @@ pub extern "system" fn Java_org_holool_gpui_GpuiNative_start(mut env: JNIEnv, _:
         for (k, v) in env_extras(&mut env, &activity) { unsafe { std::env::set_var(k, v) } }
         keystore(&mut env, &activity);
         fdl_core::remote::cloud::local::set_escrow(Box::new(BlockStore::default()));
-        if let Some(m) = string(&mut env, &activity, "deviceName") { fdl_core::store::set_device_name(&m) }
+        if let Some(m) = string(&mut env, &activity, "deviceName") { fdl_core::device::set_device_name(&m) }
         gpui_android::initialize(&mut env, activity, surface, width, height, scale)?;
         crate::main();
         Ok(())

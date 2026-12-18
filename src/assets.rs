@@ -67,16 +67,24 @@ pub fn set_guides(bundle: Vec<u8>) -> bool {
     true
 }
 
+/// SVGs made while drawing (a board's text as outlines, an equation's pieces), by path.
+static GENERATED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>> = std::sync::LazyLock::new(Default::default);
+
+/// Keeps `svg` at a path under `prefix` named by its contents, for an `svg()` element to draw.
+pub fn generated(prefix: &str, svg: String) -> SharedString {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    svg.hash(&mut h);
+    let key = format!("{prefix}{:016x}.svg", h.finish());
+    if let Ok(mut g) = GENERATED.lock() { g.entry(key.clone()).or_insert_with(|| svg.into_bytes()); }
+    key.into()
+}
+
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
-        if path.starts_with(crate::board::render::SVG_PREFIX) {
-            return Ok(crate::board::render::svg_asset(path).map(Cow::Owned));
-        }
-        if path.starts_with(crate::editor::math::SVG_PREFIX) {
-            return Ok(crate::editor::math::svg_asset(path).map(Cow::Owned));
-        }
+        if let Some(svg) = GENERATED.lock().ok().and_then(|g| g.get(path).cloned()) { return Ok(Some(Cow::Owned(svg))) }
         Ok(get(path).map(Cow::Borrowed))
     }
 

@@ -1227,11 +1227,11 @@ fn file_links_sync_as_their_files_and_stay_links() {
     assert!(!files.iter().any(|f| f.contains("仓库") || f.contains("失效") || f.starts_with(".quiet/trash")), "{files:?}");
     assert_eq!(dir.read("汇总 › 指示/全局.md").unwrap(), "说明".as_bytes());
     dir.write("汇总 › 指示/全局.md", "从别的设备来".as_bytes()).unwrap();
-    assert!(crate::store::links::is_link(&lib.join("汇总 › 指示/全局.md")));
+    assert!(crate::links::is_link(&lib.join("汇总 › 指示/全局.md")));
     assert_eq!(vfs::read_to_string(out.join("CLAUDE.md")).unwrap(), "从别的设备来");
     // removed on another device: the link goes, its file stays
     dir.remove("汇总 › 指示/全局.md").unwrap();
     assert!(!lib.join("汇总 › 指示/全局.md").fs_symlink_metadata().is_ok() && out.join("CLAUDE.md").fs_is_file());
     // a link whose file is gone is not written over with a file of its own
-    assert!(dir.write("失效.md", b"x").is_err() && crate::store::links::is_link(&lib.join("失效.md")));
+    assert!(dir.write("失效.md", b"x").is_err() && crate::links::is_link(&lib.join("失效.md")));
 }

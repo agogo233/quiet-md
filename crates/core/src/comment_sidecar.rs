@@ -1,12 +1,13 @@
 //! A Markdown file's 评论 on disk (docs/design/comments.md): the threads its
 //! text cannot hold, kept beside it with a stamp on every field, and read
-//! back as `comments::Thread`s with their anchors as text quotes.
+//! back as `model::Thread`s with their anchors as text quotes.
 
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::comments::{extract, Quote, Reply, Solved, Thread};
+use crate::model::{Reply, Solved, Thread};
+use crate::comments::{extract, Quote};
 use crate::model::Document;
 
 /// A Markdown file's threads, which its text cannot hold: one file per device

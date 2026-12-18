@@ -100,7 +100,7 @@ const BUNDLED_DEVICE: &str = "guides";
 fn is_doc(name: &str) -> bool { !name.starts_with('.') && name.ends_with(".xml") }
 /// A page of the guides: a document, the Markdown example, the 画板 or the 数据库.
 #[cfg(test)]
-fn is_page(name: &str) -> bool { !name.starts_with('.') && fdl_core::store::DocKind::of_name(name).is_some() }
+fn is_page(name: &str) -> bool { !name.starts_with('.') && fdl_core::doc_kind::DocKind::of_name(name).is_some() }
 
 /// Mac-only passages of the guides and what Windows reads instead; key
 /// combinations go through `shortcuts::windows_keys` afterwards.
@@ -222,7 +222,7 @@ fn seed(root: &Path, chinese: bool) -> anyhow::Result<()> {
     // device's: this computer's now, as opening an older one would have made
     // it, so the first opening has nothing to upgrade. The library gets its own id.
     let meta = pending.join(fdl_core::library_paths::INTERNAL).join("meta");
-    let me = crate::store::device();
+    let me = crate::device::device();
     // A first launch resumed: staged again, under the bundle's name.
     if meta.join(&me.id).fs_exists() { fs::remove_dir_all(meta.join(&me.id))?; }
     fs::rename(meta.join(BUNDLED_DEVICE), meta.join(&me.id))?;
@@ -348,7 +348,7 @@ mod tests {
         for files in [super::FILES, super::zh::FILES] {
             let (_, marker) = files.iter().find(|(n, _)| *n == ".quiet/format.json").unwrap();
             let marker: serde_json::Value = serde_json::from_slice(marker).unwrap();
-            assert_eq!(marker["format"], fdl_core::store::FORMAT, "rebuild the guides with shared-mock/guides/build.py");
+            assert_eq!(marker["format"], fdl_core::library_paths::FORMAT, "rebuild the guides with shared-mock/guides/build.py");
             assert!(marker.get("id").is_none(), "each library gets its own id when seeded");
             let meta: Vec<&str> = files.iter().map(|(n, _)| *n).filter(|n| n.starts_with(".quiet/") && *n != ".quiet/format.json").collect();
             assert!(meta.iter().all(|n| n.starts_with(&format!(".quiet/meta/{}/", super::BUNDLED_DEVICE))), "{meta:?}");
@@ -368,7 +368,7 @@ mod tests {
         let root = fdl_core::vfs::TestDir::new("qmd-guides-open");
         super::seed(&root, chinese).unwrap();
         let quiet = root.join(fdl_core::library_paths::INTERNAL);
-        let me = crate::store::device().id;
+        let me = crate::device::device().id;
         assert_eq!(fdl_core::vfs::read_dir(quiet.join("meta")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect::<Vec<_>>(), std::slice::from_ref(&me));
         let shared = || (tree(&quiet.join("meta")), fdl_core::vfs::read(quiet.join("format.json")).unwrap());
         let before = shared();
@@ -384,7 +384,7 @@ mod tests {
         let docs: Vec<_> = list.iter().filter(|e| e.meta.folder.is_none()).collect();
         assert_eq!(docs.len(), super::files(chinese).iter().filter(|(n, _)| super::is_page(n)).count());
         // The examples beside the guides are files of their own kinds.
-        use fdl_core::store::DocKind;
+        use fdl_core::doc_kind::DocKind;
         assert!(docs.iter().any(|e| e.meta.markdown) && docs.iter().any(|e| e.meta.kind == DocKind::Board) && docs.iter().any(|e| e.meta.kind == DocKind::Table));
         assert!(list.iter().filter(|e| e.meta.folder.is_some()).count() >= 2);
         assert!(docs.iter().any(|e| e.meta.parent.is_some()));

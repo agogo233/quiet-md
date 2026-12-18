@@ -10,7 +10,8 @@
 //! there for test runs (`QUIET_MD_HOME`, `QUIET_CLOUD_HOME`), which never
 //! touch the real app data nor the keychain.
 
-use super::api::{self, FileVersion, Libraries, Library, Log, Me, NewLibrary, SignedIn, User};
+use crate::object_model::FileVersion;
+use super::api::{self, Libraries, Library, Log, Me, NewLibrary, SignedIn, User};
 use super::conflict;
 use crate::app_url::{Connection, host, server_base};
 use super::status::{Phase, Reason, SyncState};
@@ -49,7 +50,7 @@ fn write_private(p: &Path, b: &[u8]) -> Result<()> {
         std::fs::rename(&tmp, p).map_err(|e| local(p, e))
     }
     #[cfg(not(unix))]
-    { crate::store::write_atomic(p, b).map_err(|e| local(p, e)) }
+    { crate::disk::write_atomic(p, b).map_err(|e| local(p, e)) }
 }
 
 /// Quiet's own service: `QUIET_CLOUD_API`, else the one the build was made for (`QUIET_CLOUD_API`
@@ -70,7 +71,7 @@ fn data_dir() -> (PathBuf, bool) {
     match std::env::var_os("QUIET_CLOUD_HOME").filter(|v| !v.is_empty()) {
         Some(d) => (PathBuf::from(d), false),
         // portable (#565): the token in a file beside the rest, so the folder carries its sign-in
-        None => (crate::store::local_data_dir(), !cfg!(test) && std::env::var_os("QUIET_MD_HOME").is_none() && crate::app_dirs::portable().is_none()),
+        None => (crate::app_dirs::local_data_dir(), !cfg!(test) && std::env::var_os("QUIET_MD_HOME").is_none() && crate::app_dirs::portable().is_none()),
     }
 }
 
@@ -97,7 +98,7 @@ pub fn select(data: &Path, base: Option<&str>) -> Result<()> {
     let c = Chosen { base: base.map(|b| b.trim_end_matches('/').to_string()).unwrap_or_default(), own };
     if c == Chosen::default() { return match crate::vfs::remove_file(&p) { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(local(&p, e)) } }
     if let Some(d) = p.parent() { crate::vfs::create_dir_all(d).map_err(|e| local(d, e))? }
-    crate::store::write_atomic(&p, &serde_json::to_vec_pretty(&c).expect("encodes")).map_err(|e| local(&p, e))
+    crate::disk::write_atomic(&p, &serde_json::to_vec_pretty(&c).expect("encodes")).map_err(|e| local(&p, e))
 }
 
 /// 设置 › 同步's 云同步 switch turned off on this device while signed in (12-14): no folder syncs, nothing
@@ -365,7 +366,7 @@ impl Home {
     pub fn save(&self, c: &Config) -> Result<()> {
         let p = self.config_file();
         if let Some(d) = p.parent() { crate::vfs::create_dir_all(d).map_err(|e| local(d, e))? }
-        crate::store::write_atomic(&p, &serde_json::to_vec_pretty(c).expect("config encodes")).map_err(|e| local(&p, e))
+        crate::disk::write_atomic(&p, &serde_json::to_vec_pretty(c).expect("config encodes")).map_err(|e| local(&p, e))
     }
 
     /// `f` on the config, read and written under a lock (the app and the CLI may both change it).
@@ -391,8 +392,8 @@ impl Home {
     /// This device: its id made once (FORMAT 6's own for the app data, the real one or a scripted
     /// run's; a home of its own, `QUIET_CLOUD_HOME`, is another device) and its name.
     pub fn device(&self) -> Result<Device> {
-        let d = crate::store::device();
-        let own = self.keychain || (!cfg!(test) && self.data == crate::store::local_data_dir());
+        let d = crate::device::device();
+        let own = self.keychain || (!cfg!(test) && self.data == crate::app_dirs::local_data_dir());
         let id = self.update(|c| {
             if c.device_id.is_empty() { c.device_id = if own { d.id.clone() } else { uuid::Uuid::new_v4().to_string() } }
             c.device_id.clone()
@@ -437,7 +438,7 @@ impl Home {
         if let Some(e) = self.entry_for(&format!("cloudflare@{}", host(&self.base))) && e.set_password(token).is_ok() { return Ok(()) }
         let p = self.dir().join("cloudflare");
         if let Some(d) = p.parent() { crate::vfs::create_dir_all(d).map_err(|e| local(d, e))? }
-        crate::store::write_atomic(&p, token.as_bytes()).map_err(|e| local(&p, e))?;
+        crate::disk::write_atomic(&p, token.as_bytes()).map_err(|e| local(&p, e))?;
         #[cfg(unix)]
         { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)); }
         Ok(())
@@ -644,7 +645,7 @@ impl Home {
     pub fn floor(&self, library: &str) -> Option<(u64, String)> { crate::vfs::read(self.floor_file(library)).ok().and_then(|b| serde_json::from_slice(&b).ok()) }
     pub fn set_floor(&self, library: &str, f: &(u64, String)) {
         let p = self.floor_file(library);
-        if let Some(d) = p.parent() && crate::vfs::create_dir_all(d).is_ok() { let _ = crate::store::write_atomic(&p, &serde_json::to_vec(f).expect("encodes")); }
+        if let Some(d) = p.parent() && crate::vfs::create_dir_all(d).is_ok() { let _ = crate::disk::write_atomic(&p, &serde_json::to_vec(f).expect("encodes")); }
     }
 
     pub fn is_encrypted(&self, library: &str) -> bool { self.load().encrypted.contains(library) }
@@ -663,7 +664,7 @@ impl Home {
         let d = self.state_dir(key);
         // Only what the sidebar says (synced at …), written after every round: never torn, but not
         // worth a full flush of the disk each time.
-        if crate::vfs::create_dir_all(&d).is_ok() { let _ = crate::store::write_atomic_with(&d.join("status.json"), &serde_json::to_vec(s).expect("status encodes"), false, crate::store::Flush::Ordered); }
+        if crate::vfs::create_dir_all(&d).is_ok() { let _ = crate::disk::write_atomic_with(&d.join("status.json"), &serde_json::to_vec(s).expect("status encodes"), false, crate::disk::Flush::Ordered); }
     }
 
     /// Whether folder `key` also syncs with GitHub (`<app data>/sync/<key>/github.json`): one or the other (§6.6).
@@ -1156,7 +1157,7 @@ pub fn encrypt_folder(run: &Run, link: &Link, name: &str, progress: &dyn Fn(u64,
     let mut copied: Vec<(String, String)> = crate::vfs::read(&saved).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok()).filter(|s| s.library == *lib).map(|s| s.copied).unwrap_or_default(); // (plaintext, encrypted)
     let keep = |copied: &[(String, String)]| -> Result<()> {
         crate::vfs::create_dir_all(&dir).map_err(|e| Error::Local(e.to_string()))?;
-        crate::store::write_atomic(&saved, &serde_json::to_vec(&Saved { library: lib.clone(), copied: copied.to_vec() }).expect("encodes")).map_err(|e| Error::Local(e.to_string()))
+        crate::disk::write_atomic(&saved, &serde_json::to_vec(&Saved { library: lib.clone(), copied: copied.to_vec() }).expect("encodes")).map_err(|e| Error::Local(e.to_string()))
     };
     let forget = || { let _ = crate::vfs::remove_file(&saved); };
     for _ in 0..5 {
@@ -1282,7 +1283,7 @@ pub fn decrypt_folder(run: &Run, link: &Link, progress: &dyn Fn(u64, u64)) -> Re
     let mut copied: Vec<(String, String)> = crate::vfs::read(&saved).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok()).filter(|s| s.library == *lib).map(|s| s.copied).unwrap_or_default(); // (encrypted, plaintext)
     let keep = |copied: &[(String, String)]| -> Result<()> {
         crate::vfs::create_dir_all(&dir).map_err(|e| Error::Local(e.to_string()))?;
-        crate::store::write_atomic(&saved, &serde_json::to_vec(&Saved { library: lib.clone(), copied: copied.to_vec() }).expect("encodes")).map_err(|e| Error::Local(e.to_string()))
+        crate::disk::write_atomic(&saved, &serde_json::to_vec(&Saved { library: lib.clone(), copied: copied.to_vec() }).expect("encodes")).map_err(|e| Error::Local(e.to_string()))
     };
     let forget = || { let _ = crate::vfs::remove_file(&saved); };
     type Files = std::collections::BTreeMap<String, (String, u64)>;
@@ -1436,7 +1437,7 @@ fn sync_inner(run: &Run, link: &Link, folder: &dyn Folder, assume: bool, paused:
     };
     if link.apart { o.both_kept = Some(&kept); }
     // This device's own metadata, by the id its library files go by (FORMAT 6's).
-    let own = crate::store::device().id;
+    let own = crate::device::device().id;
     o.own = Some(&own);
     o.first = if link.merge { First::Merge } else { First::Ask };
     o.retries = 5;

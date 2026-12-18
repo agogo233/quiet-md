@@ -43,7 +43,7 @@ impl Workspace {
             if count > 0 { for r in Cloud::conflicts(&key, &rel) { if !records.iter().any(|(f, _)| *f == r.0) { records.push(r) } } }
             // A save that merged a change made outside keeps its records in this computer's data, synced or
             // not (`Store::save_editor_since`).
-            for r in fdl_core::remote::cloud::conflict::load(&fdl_core::store::local_data_dir(), &key, &rel) {
+            for r in fdl_core::remote::cloud::conflict::load(&fdl_core::app_dirs::local_data_dir(), &key, &rel) {
                 if !records.iter().any(|(f, _)| *f == r.0) { records.push(r) }
             }
         }
@@ -101,7 +101,7 @@ impl Workspace {
     /// the page takes the file in as any outside change. False: not one of those (the sync's own).
     fn resolve_local_conflict(&mut self, record: &std::path::Path, keep: Keep) -> bool {
         use fdl_core::remote::cloud::conflict::{self, Pick};
-        if !record.starts_with(fdl_core::store::local_data_dir().join("roots")) { return false }
+        if !record.starts_with(fdl_core::app_dirs::local_data_dir().join("roots")) { return false }
         // `<data>/roots/<key>/conflicts/<id>/<time>.json`
         let Some(key) = record.ancestors().nth(3).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()) else { return false };
         let Some(dir) = self.store.top_keys_dirs().into_iter().find(|(k, _)| *k == key).map(|(_, d)| d) else { return false };

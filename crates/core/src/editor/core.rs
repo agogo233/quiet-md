@@ -450,7 +450,7 @@ fn keep_outside_history(now: &Document, restored: &mut Document) {
 /// A deleted thread kept for 撤销 (`Core::comment_snapshot`).
 #[derive(Clone, Debug)]
 pub struct RemovedComment {
-    pub thread: crate::comments::Thread,
+    pub thread: crate::model::Thread,
     at: usize,
     anchors: Vec<(BlockId, Option<Range<usize>>, String)>,
     /// Each undo then redo step's anchors, for a history still `depth` deep.
@@ -3118,7 +3118,7 @@ impl Core {
             let b = self.block(*id)?;
             Some(match r { Some(r) => b.text.slice(r.clone()).plain_text(), None => crate::comments::block_label(b) })
         }).collect();
-        let thread = crate::comments::Thread::new(quote.join("\n"), false, author, text);
+        let thread = crate::model::Thread::new(quote.join("\n"), false, author, text);
         let id = thread.id.clone();
         let anchors: Vec<(BlockId, Option<Range<usize>>, String)> = targets.iter().filter_map(|(b, r)| {
             let block = self.block(*b)?;
@@ -3135,18 +3135,18 @@ impl Core {
 
     /// A 全文评论: a thread about the whole page, with no anchor.
     pub fn add_page_comment(&mut self, author: &str, text: RichText) -> String {
-        let t = crate::comments::Thread::new(String::new(), true, author, text);
+        let t = crate::model::Thread::new(String::new(), true, author, text);
         let id = t.id.clone();
         self.doc.comments.push(t);
         self.comments_changed();
         id
     }
 
-    fn thread_mut(&mut self, id: &str) -> Option<&mut crate::comments::Thread> { self.doc.comments.iter_mut().find(|t| t.id == id) }
+    fn thread_mut(&mut self, id: &str) -> Option<&mut crate::model::Thread> { self.doc.comments.iter_mut().find(|t| t.id == id) }
 
     /// Adds a reply; its id, or None when the thread is gone.
     pub fn reply_comment(&mut self, id: &str, author: &str, text: RichText) -> Option<String> {
-        let r = crate::comments::Reply::new(author, text);
+        let r = crate::model::Reply::new(author, text);
         let rid = r.id.clone();
         self.thread_mut(id)?.replies.push(r);
         self.comments_changed();
@@ -3190,7 +3190,7 @@ impl Core {
     /// 解决 (Some) or 重新打开 (None).
     pub fn solve_comment(&mut self, id: &str, by: Option<&str>) -> bool {
         let Some(t) = self.thread_mut(id) else { return false };
-        let solved = by.map(|by| crate::comments::Solved { by: by.to_string(), at: crate::time::now_ms() });
+        let solved = by.map(|by| crate::model::Solved { by: by.to_string(), at: crate::time::now_ms() });
         if t.solved.is_some() == solved.is_some() { return true }
         t.solved = solved;
         self.comments_changed();

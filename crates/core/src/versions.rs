@@ -63,7 +63,7 @@ pub fn set_label(quiet_dir: &Path, id: &str, name: &str, label: Option<&str>, tr
         }
     } else {
         crate::vfs::create_dir_all(&dir)?;
-        crate::store::write_atomic(&path, text.as_bytes())
+        crate::disk::write_atomic(&path, text.as_bytes())
     }
 }
 
@@ -157,7 +157,7 @@ pub fn snapshot_unbudgeted(quiet_dir: &Path, id: &str, ext: &str, previous: &[u8
     let dir = history_dir(quiet_dir).join(id);
     crate::vfs::create_dir_all(&dir)?;
     let name = format!("{ms:013}-{}.{ext}", &uuid::Uuid::new_v4().to_string()[..8]);
-    crate::store::write_atomic(&dir.join(&name), previous)?;
+    crate::disk::write_atomic(&dir.join(&name), previous)?;
     versions.insert(0, Version { name, ms, size: previous.len() as u64, label: None });
     trim(quiet_dir, id, &mut versions, limit);
     Ok(())

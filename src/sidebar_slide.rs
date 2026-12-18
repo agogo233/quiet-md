@@ -46,7 +46,7 @@ pub fn reduce_motion() -> bool {
     #[cfg(target_family = "wasm")]
     { web_sys::window().and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten()).is_some_and(|m| m.matches()) }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_family = "wasm")))]
-    crate::phone::system().reduce_motion
+    crate::platform::system().reduce_motion
 }
 
 #[cfg(test)]

@@ -429,7 +429,7 @@ pub fn folder_row(f: &FolderSync, signed_in: bool, on: &OnAct, place: Option<Str
 }
 
 /// The web client (app.quiet.md): the folders are copies kept in this browser, not this computer's.
-pub(crate) fn web() -> bool { crate::cloud::web_client() }
+pub(crate) fn web() -> bool { crate::platform::web_client() }
 
 /// iOS: the folders are this phone's or tablet's, a 设备 rather than a 电脑.
 pub(crate) fn phone_like() -> bool { crate::cloud::sync_first() }

@@ -37,7 +37,7 @@ pub fn absorb(blocks: &mut [Block], root: &Path) -> usize {
         if crate::vfs::create_dir_all(&dir).is_err() || !dir.fs_symlink_metadata().is_ok_and(|m| m.is_dir()) { continue; }
         let ready = match path.fs_symlink_metadata() {
             Ok(m) => m.is_file(),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => crate::store::write_atomic(&path, &bytes).is_ok(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => crate::disk::write_atomic(&path, &bytes).is_ok(),
             _ => false,
         };
         if !ready {
