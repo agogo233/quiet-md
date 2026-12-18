@@ -21,7 +21,7 @@ pub(crate) fn author(a: &Value) -> String {
 
 fn md(t: &RichText) -> String {
     let b = Block::new(fdl_core::model::BlockKind::Text, t.clone());
-    fdl_core::markdown::clipboard(None, &[b], std::path::Path::new("")).trim_end().to_string()
+    fdl_core::markdown::clipboard(None, &[b], std::path::Path::new(""), None).trim_end().to_string()
 }
 
 /// One thread as JSON: where it is, what it says, every reply.

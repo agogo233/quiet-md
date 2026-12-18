@@ -64,8 +64,13 @@ fn windows(cx: &App) -> Vec<WindowHandle<Workspace>> { cx.windows().into_iter().
 fn targets(cx: &mut App, windows: &[WindowHandle<Workspace>]) -> Vec<Target> {
     let mut t: Vec<Target> = cx.global::<SharedStore>().top_keys_dirs().into_iter().map(|(_, path)| Target { path, deep: true }).collect();
     for w in windows {
-        let Ok(dir) = w.read_with(cx, |w, _| w.current.as_ref().and_then(|id| w.store.file_path(id)).and_then(|p| p.parent().map(|d| d.to_path_buf()))) else { continue };
-        if let Some(dir) = dir && !t.iter().any(|x| dir.starts_with(&x.path)) { t.push(Target { path: dir, deep: false }); }
+        let Ok(file) = w.read_with(cx, |w, _| w.current.as_ref().and_then(|id| w.store.file_path(id))) else { continue };
+        let Some(file) = file else { continue };
+        // A document that is a link: the folder of the file it points to too, where that file changes.
+        let real = fdl_core::store::links::is_link(&file).then(|| fdl_core::store::links::contents(&file).ok()).flatten();
+        for dir in [Some(&file), real.as_ref()].into_iter().flatten().filter_map(|p| p.parent()) {
+            if !t.iter().any(|x| dir.starts_with(&x.path)) { t.push(Target { path: dir.to_path_buf(), deep: false }); }
+        }
     }
     t
 }

@@ -8,7 +8,7 @@ use super::core::Pos;
 use super::overlays::{Probe, at};
 use super::view::{Editor, Menu};
 use crate::model::InlineReminder;
-use crate::settings::{Lang, localized, translate};
+use crate::l10n::{Lang, localized, translate};
 use crate::input::{TextField, TextFieldEvent};
 use crate::editor_theme::{Theme, c, craft};
 use crate::design::{Checkbox, Field, FieldSize, MenuItem, Popover, menu as dmenu};
@@ -87,7 +87,7 @@ fn weeks(t: i64) -> i64 {
 /// The chip text (`getTimeString`): 今天 / 明天 / 昨天 / 本周X / 下周X,
 /// then M月D日, then Y年M月D日 in another year; " HH:MM" when timed.
 pub fn time_string(expire: i64, timed: bool, now: i64) -> String {
-    time_string_for(expire, timed, now, crate::settings::lang())
+    time_string_for(expire, timed, now, crate::l10n::lang())
 }
 
 fn time_string_for(expire: i64, timed: bool, now: i64, lang: Lang) -> String {
@@ -206,13 +206,13 @@ pub fn parse_time(s: &str) -> Option<i64> {
 /// The 提醒 choices; `cur` is the reminder's notify − expire.
 pub fn jet_lags(whole_day: bool, cur: i64) -> Vec<(&'static str, i64)> {
     if !whole_day {
-        return TIMED.iter().map(|&(label, lag)| (crate::settings::text(label), lag)).collect();
+        return TIMED.iter().map(|&(label, lag)| (crate::l10n::text(label), lag)).collect();
     }
     let mut v = vec![];
     if cur == EVENING.1 {
-        v.push((crate::settings::text(EVENING.0), EVENING.1));
+        v.push((crate::l10n::text(EVENING.0), EVENING.1));
     }
-    v.extend(WHOLE.iter().map(|&(label, lag)| (crate::settings::text(label), lag)));
+    v.extend(WHOLE.iter().map(|&(label, lag)| (crate::l10n::text(label), lag)));
     v
 }
 
@@ -263,7 +263,7 @@ pub fn with_jet(r: &InlineReminder, jet: i64) -> InlineReminder {
 }
 
 pub(crate) fn reminder_label(r: &InlineReminder, sep: &str) -> String {
-    let lang = crate::settings::lang();
+    let lang = crate::l10n::lang();
     if lang == Lang::Zh { return r.label(sep); }
     let (y, m, d, h, mi) = crate::time::civil(r.expire.max(0) as u64 / 1000);
     let day = localized(lang, "{y}年{mo}月{d}日", || format!("{y}年{m}月{d}日"), || format!("{y}-{m:02}-{d:02}"));
@@ -392,7 +392,7 @@ impl Editor {
     fn apply_reminder(&mut self, f: impl FnOnce(&InlineReminder) -> InlineReminder, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at_) = self.rm.panel.as_ref().map(|p| p.at) else { return };
         let Some(old) = self.core.reminder_at(at_) else {
-            self.toast(crate::settings::tr("该提醒已删除", "This reminder was deleted"), cx);
+            self.toast(crate::l10n::tr("该提醒已删除", "This reminder was deleted"), cx);
             return self.close_reminder(window, cx);
         };
         let r = f(&old);
@@ -504,7 +504,7 @@ impl Editor {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 Popover::new("rm-card-box").w(px(CARD_W)).child(
-                    div().mx(px(16.)).h(px(40.)).flex().items_center().justify_center().text_size(px(13.)).line_height(px(20.)).child(reminder_label(r, crate::settings::tr("，", ", "))),
+                    div().mx(px(16.)).h(px(40.)).flex().items_center().justify_center().text_size(px(13.)).line_height(px(20.)).child(reminder_label(r, crate::l10n::tr("，", ", "))),
                 ),
             );
         let x = rect.center().x - px(CARD_W / 2.);
@@ -570,7 +570,7 @@ impl Editor {
             .child(
                 div()
                     .mt(px(20.))
-                    .child(check_row("rm-set-time", timed, crate::settings::text("设置时间")).on_mouse_down(
+                    .child(check_row("rm-set-time", timed, crate::l10n::text("设置时间")).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |e, _, window, cx| {
                             e.apply_reminder(|r| toggle(r, !whole, notify, now), window, cx);
@@ -581,7 +581,7 @@ impl Editor {
             .child(
                 div()
                     .mt(px(16.))
-                    .child(check_row("rm-notify", notify, crate::settings::text("提醒")).on_mouse_down(
+                    .child(check_row("rm-notify", notify, crate::l10n::text("提醒")).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |e, _, window, cx| {
                             e.apply_reminder(|r| toggle(r, whole, !notify, now), window, cx);
@@ -685,7 +685,7 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::{DAY, HOUR, MINUTE, current_slot, day_start, default_reminder, jet_lags, parse_time, status, time_slots, time_string_for, toggle, Status};
-    use crate::settings::Lang;
+    use crate::l10n::Lang;
     use crate::model::InlineReminder;
     use crate::time::local_to_unix;
 

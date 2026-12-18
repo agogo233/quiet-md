@@ -129,7 +129,7 @@ impl Mirror {
         let (mut keys, mut owners) = (vec![], vec![]);
         for (k, p) in tops {
             let mut mine = vec![k.clone(), fdl_core::store::library_key(p)];
-            let id = fs::read(p.join(fdl_core::store::INTERNAL).join("format.json")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["id"].as_str().map(str::to_string));
+            let id = fs::read(p.join(fdl_core::library_paths::INTERNAL).join("format.json")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["id"].as_str().map(str::to_string));
             mine.extend(id.filter(|s| !s.is_empty()));
             keys.extend(mine.iter().cloned());
             owners.push((virt_of(p), mine));
@@ -213,7 +213,7 @@ impl Mirror {
     /// folders the library never goes into; in local data, only these folders' own files.
     fn listed(&self, m: &Mount, rel: &str, name: &str, dir: bool, beside: &[String]) -> bool {
         match m.kind {
-            MountKind::Top => !dir || name == fdl_core::store::INTERNAL || !fdl_core::shown::skips_dir(name, rel.rsplit('/').nth(1).unwrap_or(""), beside),
+            MountKind::Top => !dir || name == fdl_core::library_paths::INTERNAL || !fdl_core::shown::skips_dir(name, rel.rsplit('/').nth(1).unwrap_or(""), beside),
             MountKind::Local => match rel.split_once('/') {
                 None => !dir || name == "libraries" || name == "locks",
                 Some((top, rest)) => (top == "libraries" || top == "locks") && !rest.contains('/') && self.keys.iter().any(|k| rest.starts_with(&format!("{k}."))),
@@ -541,7 +541,7 @@ impl Mirror {
             self.settle(&mut st);
             let name = p.rsplit('/').next().unwrap_or("");
             for (top, names) in &self.owners {
-                if names.iter().any(|k| name.starts_with(&format!("{k}."))) { self.apply(&mut st, Some(&format!("{top}/{}", fdl_core::store::INTERNAL)), None); }
+                if names.iter().any(|k| name.starts_with(&format!("{k}."))) { self.apply(&mut st, Some(&format!("{top}/{}", fdl_core::library_paths::INTERNAL)), None); }
             }
         } else {
             // forgotten before the look: what the watcher notes during it is looked at again

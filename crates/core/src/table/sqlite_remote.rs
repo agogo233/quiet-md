@@ -4,7 +4,7 @@
 //! Anywhere else there is no way to the file: `available()` is false and every call fails
 //! (`is_table_file` says yes, as the web build's listing always did).
 
-use super::model::Base;
+use crate::table_model::Base;
 use super::ops::Dirty;
 use super::wire;
 use anyhow::{Result, anyhow};

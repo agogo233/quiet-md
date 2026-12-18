@@ -20,7 +20,7 @@ pub fn heading_color(level: u8) -> Option<gpui::Hsla> { style().color(&format!("
 pub fn title() -> BlockMetrics {
     let s = style();
     let (mut size, mut line) = (s.num("title.size"), s.num("title.line"));
-    if crate::settings::title_mode() == 1 { (size, line) = (size.min(s.num("h1.size")), line.min(s.num("h1.line"))); }
+    if crate::prefs::title_mode() == 1 { (size, line) = (size.min(s.num("h1.size")), line.min(s.num("h1.line"))); }
     BlockMetrics { size: doc_len(size), line_height: doc_len(line), mt: 0., mb: 0. }
 }
 /// Document text's family: 外观 › 文档字体 when the reader picked one, else the
@@ -44,7 +44,7 @@ macro_rules! tokens {
         }
         pub struct Theme;
         impl Theme {
-            $(pub fn $n() -> gpui::Hsla { crate::themes::color(Tok::$n as usize).unwrap_or_else(|| base_color(Tok::$n as usize, crate::settings::feishu())) })*
+            $(pub fn $n() -> gpui::Hsla { crate::themes::color(Tok::$n as usize).unwrap_or_else(|| base_color(Tok::$n as usize, crate::prefs::feishu())) })*
         }
     };
 }
@@ -62,13 +62,13 @@ tokens!(
     todo_box, code_text, spelling, grammar, comment_bg, comment_bg_active, comment_line,
 );
 fn hue(name: &str) -> &str { name.strip_prefix("light-").or_else(|| name.strip_prefix("medium-")).unwrap_or(name) }
-pub fn text_color(name: &str) -> Option<gpui::Hsla> { style().palette("color", name).or_else(|| if crate::settings::feishu() { crate::feishu_theme::text_color(name) } else { crate::theme::text_color(name) }) }
-pub fn bg_color(name: &str) -> Option<gpui::Hsla> { style().palette("highlight", name).or_else(|| if crate::settings::feishu() { crate::feishu_theme::bg_color(name) } else { crate::theme::bg_color(name) }) }
-pub fn block_bg(name: &str) -> Option<gpui::Hsla> { style().palette("background", name).or_else(|| if crate::settings::feishu() { crate::feishu_theme::block_bg(name) } else { crate::theme::block_bg(name) }) }
-pub fn bg_swatch(name: &str) -> Option<gpui::Hsla> { if crate::settings::feishu() { crate::feishu_theme::bg_swatch(name) } else { crate::theme::bg_swatch(name) } }
-pub fn callout_bg(name: &str) -> Option<gpui::Hsla> { style().palette("callout", name).or_else(|| if crate::settings::feishu() { crate::feishu_theme::callout_bg(name) } else { crate::theme::callout_bg(name) }) }
-pub fn callout_border(name: &str) -> Option<gpui::Hsla> { style().palette("border", hue(name)).or_else(|| if crate::settings::feishu() { crate::feishu_theme::callout_border(name) } else { crate::theme::callout_border(name) }) }
-pub fn callout_border_swatch(name: &str) -> Option<gpui::Hsla> { if crate::settings::feishu() { crate::feishu_theme::callout_border_swatch(name) } else { crate::theme::callout_border_swatch(name) } }
+pub fn text_color(name: &str) -> Option<gpui::Hsla> { style().palette("color", name).or_else(|| if crate::prefs::feishu() { crate::feishu_theme::text_color(name) } else { crate::theme::text_color(name) }) }
+pub fn bg_color(name: &str) -> Option<gpui::Hsla> { style().palette("highlight", name).or_else(|| if crate::prefs::feishu() { crate::feishu_theme::bg_color(name) } else { crate::theme::bg_color(name) }) }
+pub fn block_bg(name: &str) -> Option<gpui::Hsla> { style().palette("background", name).or_else(|| if crate::prefs::feishu() { crate::feishu_theme::block_bg(name) } else { crate::theme::block_bg(name) }) }
+pub fn bg_swatch(name: &str) -> Option<gpui::Hsla> { if crate::prefs::feishu() { crate::feishu_theme::bg_swatch(name) } else { crate::theme::bg_swatch(name) } }
+pub fn callout_bg(name: &str) -> Option<gpui::Hsla> { style().palette("callout", name).or_else(|| if crate::prefs::feishu() { crate::feishu_theme::callout_bg(name) } else { crate::theme::callout_bg(name) }) }
+pub fn callout_border(name: &str) -> Option<gpui::Hsla> { style().palette("border", hue(name)).or_else(|| if crate::prefs::feishu() { crate::feishu_theme::callout_border(name) } else { crate::theme::callout_border(name) }) }
+pub fn callout_border_swatch(name: &str) -> Option<gpui::Hsla> { if crate::prefs::feishu() { crate::feishu_theme::callout_border_swatch(name) } else { crate::theme::callout_border_swatch(name) } }
 
 pub fn mono_font() -> &'static str { crate::themes::doc_font("pre.font") }
 

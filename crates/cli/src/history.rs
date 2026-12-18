@@ -18,7 +18,7 @@ use crate::Args;
 use crate::fail::{R, fail};
 use crate::sync::{api, name_of, run};
 
-fn io(e: anyhow::Error) -> crate::fail::Fail { fail("io", format!("{e:#}")) }
+fn io(e: anyhow::Error) -> crate::fail::Fail { crate::fail::Fail::from(e) }
 
 /// What gh said, as an error an agent can act on; never the token.
 fn gh_err(e: fdl_core::remote::Error) -> crate::fail::Fail { fail("gh", format!("{e}")).hint("`gh auth status` shows what gh thinks") }

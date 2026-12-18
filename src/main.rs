@@ -5,11 +5,36 @@
 
 pub(crate) const APP_ID: &str = "com.s1dashu.quietmd";
 
+/// The tests never reach the system keychain nor this computer's cloud sign-in: `fdl_core` is a plain
+/// dependency here (its `cfg!(test)` is false), so without `QUIET_CLOUD_HOME` a test's cloud home is the
+/// real one and its token goes to the keychain, which asks for the password each time the test binary
+/// is rebuilt (signed anew). Set before `main`, while the process has one thread; so is what a change of
+/// preferences does in the window (`settings::install`, as `main` does first).
+#[cfg(test)]
+#[used]
+#[cfg_attr(target_vendor = "apple", unsafe(link_section = "__DATA,__mod_init_func"))]
+#[cfg_attr(any(target_os = "linux", target_os = "android"), unsafe(link_section = ".init_array"))]
+#[cfg_attr(windows, unsafe(link_section = ".CRT$XCU"))]
+static TEST_CLOUD_HOME: extern "C" fn() = {
+    extern "C" fn set() {
+        if std::env::var_os("QUIET_CLOUD_HOME").is_none_or(|v| v.is_empty()) {
+            let home = std::env::temp_dir().join(format!("quiet-test-cloud-{}", std::process::id()));
+            unsafe { std::env::set_var("QUIET_CLOUD_HOME", home) }
+        }
+        settings::install();
+    }
+    set
+};
+
 mod app;
 mod agent_connect;
 mod agent_panel;
 #[cfg(unix)]
 mod big_alloc;
+#[cfg(not(target_family = "wasm"))]
+mod render;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod window_control;
 mod board;
 #[cfg(unix)]
 #[global_allocator]
@@ -108,6 +133,7 @@ mod local_files;
 mod loading;
 mod local_folders;
 mod folder_zip;
+mod lock_ui;
 mod external_link;
 #[cfg(any(windows, target_os = "linux", test))]
 mod single_instance;
@@ -124,6 +150,8 @@ mod pin_drag;
 mod profile;
 mod profile_ui;
 mod settings;
+mod shell;
+mod prefs;
 mod table;
 mod tabs;
 mod restore;
@@ -139,8 +167,6 @@ mod url_session;
 mod ios_auth;
 #[cfg(target_os = "ios")]
 mod ios_apple;
-#[cfg(target_os = "ios")]
-mod ios_scan;
 #[cfg(target_os = "android")]
 mod android;
 mod gallery;
@@ -225,7 +251,7 @@ pub(crate) fn main_window_options(scripted: bool, at: Option<Bounds<Pixels>>, cx
             appears_transparent: cfg!(any(target_os = "macos", target_os = "windows")),
             traffic_light_position: Some(crate::focus::lights_at()),
         }),
-        window_min_size: Some(size(px(app::DOC_MIN_W), px(480.))),
+        window_min_size: Some(size(px(crate::design::DOC_MIN_W), px(480.))),
         // AppKit does not drag from the transparent title bar: the app marks its
         // own drag areas (ui::TitleBarExt) and moves the window itself.
         app_owns_titlebar_drag: true,
@@ -240,7 +266,10 @@ pub(crate) fn main_window_options(scripted: bool, at: Option<Bounds<Pixels>>, cx
 
 /// The main window, at `at` or else the remembered spot.
 pub(crate) fn open_main_window(scripted: bool, at: Option<Bounds<Pixels>>, cx: &mut App) {
-    let options = devtools::parked(main_window_options(scripted, at, cx), cx);
+    let mut options = main_window_options(scripted, at, cx);
+    // Opened for a link that asks to stay behind (`quiet open`): no keyboard, not in front on Windows.
+    if local_files::opening_behind() { options.focus = false }
+    let options = devtools::parked(options, cx);
     let open = cx.open_window(options, |window, cx| {
         devtools::start(window, cx);
         selftest::start(window, cx);
@@ -261,9 +290,9 @@ fn start(existed: bool, scripted: bool, background: bool, opening: impl FnOnce()
     cx.global::<shared_store::SharedStore>().each(|s| moved.extend(s.migrated.take()));
     for r in moved { changelog::migrated(&r); }
     // The top-level folder in front brings its own look (W21).
-    settings::top_switched(cx);
+    app::settings::top_switched(cx);
     // The web build has no global shortcut to register; a scripted run takes ⌘⇧N but registers none.
-    if !cfg!(target_family = "wasm") { quick_note::install(cx, !scripted); }
+    if !cfg!(target_family = "wasm") { app::quick_note::install(cx, !scripted); }
     app::set_menus(cx);
     cloud::init(cx);
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -276,7 +305,7 @@ fn start(existed: bool, scripted: bool, background: bool, opening: impl FnOnce()
     // Started to open files too: they come in its tabs once it has listed its folders (`Incoming::deliver`).
     else { open_main_window(scripted, None, cx) }
     // A synced library (or one used elsewhere) moves to real folders only once the user agrees.
-    if let store::MigrationState::NeedsConsent(r) = store::Store::migration_state(&store::Store::active_dir()) && settings::migrate_ask_due()
+    if let store::MigrationState::NeedsConsent(r) = store::Store::migration_state(&store::Store::active_dir()) && crate::prefs::migrate_ask_due()
         && let Some(ws) = cx.windows().into_iter().find_map(|w| w.downcast::<app::Workspace>()) {
         let _ = ws.update(cx, |w, _, cx| { w.confirm = Some(app::Confirm::Migrate(r)); cx.notify(); });
     }
@@ -284,7 +313,7 @@ fn start(existed: bool, scripted: bool, background: bool, opening: impl FnOnce()
         let _ = ws.update(cx, |w, _, cx| { w.confirm = Some(local_folders::library_failed(at, &err)); cx.notify(); });
     }
     incoming.deliver(cx);
-    local_folders::follow_folder_list(cx);
+    app::local_folders::follow_folder_list(cx);
     // In an agent's panel: what the page asks for and what the host is told (agent_panel.rs).
     #[cfg(target_family = "wasm")]
     if agent_panel::embedded() { agent_panel::start(cx); }
@@ -311,13 +340,13 @@ pub(crate) fn init_app(cx: &mut App) {
     board::bind_keys(cx);
     board::bind_late_keys(cx);
     regions::bind_keys(cx);
-    settings::load();
-    settings::apply_appearance(&settings::prefs().appearance);
+    crate::prefs::load();
+    settings::apply_appearance(&crate::prefs::prefs().appearance);
     settings::sync_dark(cx);
-    themes::load(&settings::prefs().theme_id(), false, || cx.text_system().all_font_names());
+    themes::load(&crate::prefs::prefs().theme_id(), false, || cx.text_system().all_font_names());
     emoji_style::init(cx);
     settings::check_fonts(cx);
-    cx.observe_global::<font_downloads::Changed>(settings::font_changed).detach();
+    cx.observe_global::<font_downloads::Changed>(app::settings::font_changed).detach();
 }
 
 #[cfg(target_family = "wasm")]
@@ -338,6 +367,7 @@ fn cli_args() -> Option<Vec<String>> {
 #[cfg(not(target_family = "wasm"))]
 fn main() {
     if crate::net::forced_off() { fdl_core::remote::set_allowed(false) }
+    settings::install();
     #[cfg(any(target_os = "macos", windows))]
     if let Some(args) = cli_args() { quiet_cli::main(args) }
     // `--self-test`: runs the built-in release checks in launches of its own.
@@ -346,6 +376,8 @@ fn main() {
     hotpatch::start();
     // the design system's 组件库 panel alone: no library, no main window (src/gallery)
     if gallery::wanted() { return gallery::run(); }
+    // `quiet render`: one document drawn into a PNG, nothing on screen, then quit (src/render.rs)
+    if let Some(r) = render::wanted() { return render::run(r); }
     let scripted = devtools::scripted();
     // Markdown files opened from the Finder or the command line are edited in place.
     let incoming = local_files::Incoming::from_args();
@@ -388,7 +420,7 @@ fn main() {
     // FDL_SEED: a script on an empty library starts as a first launch does (tools/harness/sidebar_open.py)
     let seed = local && (fixed || !existed) && (!scripted || selftest::active() || (cfg!(feature = "devtools") && std::env::var_os("FDL_SEED").is_some()));
     let first = local && !existed && !scripted && !fixed;
-    let chinese = seed && settings::prefs().lang() == settings::Lang::Zh;
+    let chinese = seed && crate::prefs::prefs().lang() == crate::l10n::Lang::Zh;
     let opening = std::thread::spawn(move || {
         let mut failed = None;
         if seed && let Err(err) = guides::initialize(&root, chinese) {
@@ -421,6 +453,9 @@ fn main() {
         set_app_icon();
         init_app(cx);
         hotpatch::watch(cx);
+        // `quiet window`: the CLI's own channel to the windows
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        window_control::listen(cx);
         // The settings may have been read before the system could take the long-press items.
         home_shortcuts::install();
         #[cfg(target_os = "android")]
@@ -428,6 +463,9 @@ fn main() {
         let quick_enabled = !scripted;
         // macOS says so in the launch event, read now while the app finishes launching.
         let background = !scripted && autostart::at_login();
+        // Started for `quiet open` without --focus (links asking to stay behind, on the command line on
+        // Windows and Linux): the window opens without the keyboard and the app is not activated.
+        if local_files::came_behind() { local_files::open_behind() }
         // Before `start`: whether there is a tray decides whether a login start opens a window.
         tray::init(cx);
         start(existed, scripted, background, move || opening.join().unwrap_or_else(|e| std::panic::resume_unwind(e)), incoming, cx);
@@ -437,8 +475,12 @@ fn main() {
             if quick_enabled && tray::keeps_running() { tray::left_running(cx) } else { cx.quit() }
         })
         .detach();
+        // macOS hands a link over as the run loop starts, maybe after this: look once it has.
         if !scripted && !background {
-            cx.activate(true);
+            cx.spawn(async |cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
+                cx.update(|cx| if !local_files::came_behind() { cx.activate(true) });
+            }).detach();
         }
     };
     // Android's Activity owns the run loop: the app is kept and entered on each frame (src/android.rs).

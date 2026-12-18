@@ -71,7 +71,7 @@ impl Place {
     #[cfg(any(target_family = "wasm", target_os = "ios", target_os = "android"))]
     fn entry(&self, _url: &str) -> Option<NoKeychain> { None }
 
-    fn token_file(&self, url: &str) -> PathBuf { self.dir.join("tokens").join(crate::sync_base::blob_sha(url.as_bytes())) }
+    fn token_file(&self, url: &str) -> PathBuf { self.dir.join("tokens").join(crate::hash::blob_sha(url.as_bytes())) }
 
     pub fn token(&self, url: &str) -> Option<String> {
         if let Some(e) = self.entry(url) && let Ok(t) = e.get_password() && !t.is_empty() { return Some(t) }

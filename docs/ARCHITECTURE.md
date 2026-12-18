@@ -31,6 +31,28 @@ main.rs — window
 | Rendering | `editor/render.rs`, `editor/text.rs` | Reads blocks and creates GPUI elements. `text.rs` draws rich text. |
 | Application | `app.rs` and other top-level modules | Sidebar, folder pages, search, trash, document tree, import, export and printing. Uses `Store` for disk I/O. |
 
+## Layering
+
+Code is arranged in layers, and a module uses only the layers below it (and its own). `tools/dsm/dsm.py` draws the dependency structure matrix of the top-level modules (`crate::x` and `fdl_core::x`, tests left out), grouped as below and listed from the bottom up:
+
+| Layer | Modules |
+|---|---|
+| Core: foundations | `time`, `lang`, `paths`, `vfs`, `order_key`, `file_ids`, `provenance`, `emoji`, `natural`… |
+| Core: entities | `model` (the document), `table_model` (a 数据表's data), `board_model` (a 画板's), `comments`, `props`, `block_ref`, `app_url`… |
+| Core: the board engine | `board` |
+| Core: formats, bytes ⇄ model | `markdown`, `docxml`, `comment_sidecar`, `whiteboard`, `paste`, `clip_html`, `siyuan`, `zip_export`, `diff`… |
+| Core: engines, side by side | `editor` (with `editor::find`), `table` |
+| Core: the library on disk | `store` (with its parts in `store/`), `objects`, `writers`, `meta`, `pins`, `shown`… |
+| Core: sync and history | `merge`, `remote`, `sync_base`, `history_ops`, `git_export`, `mirror`… |
+| App: the bottom | `l10n` (the language and its strings), `prefs` (preferences), `shell` (the window's commands and shared words) |
+| App: the design system | `design`, `ui`, `theme`, `themes`, `input`, `fonts`… |
+| App: features, side by side | the editor view, the data table, the board, the sidebar and folders, sync, files (import, export, printing), phone and web, the agent panel |
+| App: the shell | `app` (`Workspace`), `main`, `settings`, `update`, `tray`… |
+
+A use pointing up a layer (red in the matrix), or across between engines side by side, makes a cycle: change one module and the others in it may need changing too. A feature that needs the window to do something sends it a command (an action in `shell.rs`, or an event the shell subscribes to); it doesn't call `Workspace`. A preference change reaches the window through `prefs::on_apply`, which the shell registers (`settings::install`).
+
+`python3 tools/dsm/dsm.py` prints the numbers (uses up a layer, the largest cycle in the app and in core, the propagation cost: how much of the code a change reaches on average) and the worst pairs; `--module app/x` lists what uses a module and what it uses; `--svg FILE` draws the matrix. `scripts/check.sh` (when Rust or the tool changed) and CI's quick job run `--check`, a ratchet against `tools/dsm/baseline.json`: the counts may only go down, and it names any new use up a layer. After lowering them, write the new baseline with `--update` in the same commit. The patterns that sort modules into layers are at the top of `dsm.py`: a new top-level module goes into one.
+
 ## Editing flow
 
 1. On an edit event the view calls `core.checkpoint(kind)`. This takes an undo snapshot, increments `generation` and sets `dirty`. Consecutive typing in the same block coalesces when keystrokes are less than 700 ms apart.
@@ -161,6 +183,10 @@ Whiteboard and history modules in core:
 |---|---|
 | `main.rs` | Entry point, `FDL_SCRIPT` mode (devtools builds only), `--self-test` and core module re-exports |
 | `guides.rs` | Seeds an empty library with the bundled Getting Started guides once (core's `guides`), and gives 导入最新的开始指南 (`transfer.rs`) the documents as this system reads them |
+| `l10n.rs` (with `l10n/`) | The interface language (`Lang`, `lang`), `tr` / `text` / `label` / `localized_format!`, the English strings (`l10n/en.rs`) and the other languages' tables; the bottom of the app, used by everything |
+| `prefs.rs` | Preferences: the data (`Preferences`), reading and writing `preferences.json` and the top-level folder's look, and the switches read on every key and frame (`vim`, `typewriter`, `feishu`…); what a change does in the window is `settings::effects`, registered with `settings::install` before anything reads them |
+| `shell.rs` | The window's shared words, at the bottom for the features: the commands (GPUI actions such as `NewDoc`, `ToggleSidebar`) a feature dispatches instead of calling `Workspace`, what the main pane shows (`View`), the save state, a row's menu, a drop to import. The header's sizes (`HEADER_H`…) are `design`'s |
+| `settings.rs` | 设置: the settings view, one page per category, and what a preference change does in the window (theme, fonts, menus) |
 | `app.rs` | `Workspace`, the two-pane window, open/create/save/delete actions, save state and reminder scheduling |
 | `entries.rs` | `Entries`, the window's pages and folders: read as a slice, changed only through `set` / `edit` / `take`, which move its `generation`; the sidebar's rows and the folder page's cards are rebuilt when it moves |
 | `shared_store.rs` | The `TopFolders` the windows share: each call goes to the top-level folder a document is in; each folder, one or many, shows as a row of the sidebar tree and a card on a folder page (`top_row`) |
@@ -214,9 +240,9 @@ Whiteboard and history modules in core:
 
 ## Interface languages
 
-`settings::Lang` supports Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Spanish, French, Arabic, Turkish and Vietnamese. `Preferences::language` stores the choice. Older files fall back to `Preferences::english`, which the app still writes so older versions show English for other languages. Use `settings::text` / `label` for mapped static strings, `settings::tr` for paired strings and `localized_format!` for parameterized strings. Menu tables keep stable source labels and translate on display. Search matches both English labels and original keywords. Inputs retain their original placeholders and translate when rendered. Switching languages refreshes all windows. Arabic strings are translated, with the UI layout still left-to-right.
+`l10n::Lang` supports Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Spanish, French, Arabic, Turkish and Vietnamese. `Preferences::language` stores the choice. Older files fall back to `Preferences::english`, which the app still writes so older versions show English for other languages. Use `l10n::text` / `label` for mapped static strings, `l10n::tr` for paired strings and `localized_format!` for parameterized strings. Menu tables keep stable source labels and translate on display. Search matches both English labels and original keywords. Inputs retain their original placeholders and translate when rendered. Switching languages refreshes all windows. Arabic strings are translated, with the UI layout still left-to-right.
 
-Chinese source strings serve as translation keys. The lookup tables live in `src/l10n/zh_tw.rs`, `ja.rs`, `ko.rs`, `es.rs`, `fr.rs`, `ar.rs`, `tr.rs` and `vi.rs`; `docs/l10n/glossary-<lang>.md` fixes each language's terms, tone and punctuation, so translate new keys by it. The helpers above use the table first and fall back to English, so new strings can ship before all translations are ready. `localized_format!` uses `l10n::refill` to recover arguments from formatted Chinese and fill the translated template without changing callers. Use `settings::localized` when specifying the language without the macro, as in date reminder tests. `settings::english()` means any language other than Chinese. Run `python3 tools/l10n/keys.py --missing ja` (or `zh_tw`, `ko`, `es`, `fr`, `ar`, `tr`, `vi`) to list missing keys. The `l10n` tests verify that keys still exist in source and placeholders come from the original template.
+Chinese source strings serve as translation keys. English is written beside the Chinese (`tr`) or in `src/l10n/en.rs` (`text`, `label` and the core's diagnostics). The other languages' translations live in `src/l10n/strings/`, one file per feature (`shell`, `folders`, `editor`, `table`, `board`, `sync`, `files`, `mobile_web`, `agent`, `design`, `core`, and `common` for strings several features share): one row per key with its eight translations, so a new string is one line in its feature's file; `docs/l10n/glossary-<lang>.md` fixes each language's terms, tone and punctuation, so translate new keys by it. The helpers above use the table first and fall back to English, so new strings can ship before all translations are ready. `localized_format!` uses `l10n::refill` to recover arguments from formatted Chinese and fill the translated template without changing callers. Use `l10n::localized` when specifying the language without the macro, as in date reminder tests. `l10n::english()` means any language other than Chinese. Run `python3 tools/l10n/keys.py --missing ja` (or `zh_tw`, `ko`, `es`, `fr`, `ar`, `tr`, `vi`) to list missing keys. The `l10n` tests verify that keys still exist in source and placeholders come from the original template.
 
 User titles, body text, attachment names and saved button labels are user content. Only UI defaults such as the empty-title label change language. The application translates core storage diagnostics from known templates, preserving paths, document IDs and OS error text. The document engine stays independent of interface language. Regression checks cover translation keys, menu tables, reminders, user content and diagnostic arguments.
 
@@ -233,3 +259,7 @@ A drop or 移动到 into another top-level folder is the same queued write with 
 The queue belongs to the window that made the rename or move. Another window on the same library learns of it when the write has landed and it lists the library again: until then, opening a page of that folder there can fail (its file is no longer where that window's rows say), and opening it again works. Nothing is written to the wrong place meanwhile: every write waits for the library lock and reads the index again under it.
 
 A move or rename writes only the files whose text changes (`Store::relocate`). A mention, a link and a Markdown file's pictures are paths from the file itself, so inside a folder that moves whole, whatever points inside it reads the same afterwards. What is rewritten is what crosses the folder's edge: files outside pointing in, files inside pointing out when their depth changes, and a DocxXML page's pictures named from the library's top through the folder. `relocate` tells which files those are from what `list` parsed (`Parsed::links`, `Parsed::files`) without reading the others. Pictures and attachments are read as paths on disk, so those that moved are pointed at their new place before the file is written.
+
+## Legacy: the E2EE compatibility layer
+
+End-to-end encryption was removed in 0.2.14; sync is now encrypted in transit (TLS) and at rest. What remains lets 0.2.7–0.2.13 keep syncing their encrypted folders until they update, and turns those folders into ordinary ones afterwards: read-only key opening, the sealed object codec and `decrypt_folder` in `crates/core/src/remote/cloud/`, the recovery-code dialog (`src/cloud/e2ee.rs`, `src/cloud/ui/e2ee.rs`), `quiet sync enter-code`, and on the service `/v1/keys/*`, `/encrypt`, `/decrypt`, `/v1/me/old-apps` and the `E2EE` variable. It is removed as a whole in a version the maintainer picks; [cloud-e2ee-removal.md](design/cloud-e2ee-removal.md) §4 lists every piece and the check to run first.

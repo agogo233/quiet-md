@@ -408,8 +408,8 @@ fn parse_block_inner(e: &Element, out: &mut Vec<Block>) {
     // ones), or a scene that doesn't read, stay as they came.
     if name == "whiteboard" && e.attr("type") == Some("excalidraw") {
         let json: String = e.children.iter().filter_map(|n| if let Node::Text(t) = n { Some(t.as_str()) } else { None }).collect();
-        let height = e.attr("height").and_then(|v| v.parse::<f32>().ok()).filter(|h| h.is_finite() && *h > 0.).unwrap_or(crate::whiteboard::DEFAULT_HEIGHT);
-        if let Some(bd) = crate::whiteboard::Board::from_scene(&json, height) {
+        let height = e.attr("height").and_then(|v| v.parse::<f32>().ok()).filter(|h| h.is_finite() && *h > 0.).unwrap_or(crate::board_model::DEFAULT_HEIGHT);
+        if let Some(bd) = crate::board_model::Board::from_scene(&json, height) {
             let mut b = Block::new(BlockKind::Board(std::sync::Arc::new(bd)), RichText::default());
             b.comments = ids_attr(e);
             out.push(b);
@@ -418,10 +418,10 @@ fn parse_block_inner(e: &Element, out: &mut Vec<Block>) {
     }
     // Ours: a 数据表, by the file it shows. Without one it stays as it came.
     if name == "datatable" && let Some(src) = e.attr("src").filter(|s| !s.is_empty()) {
-        let height = e.attr("height").and_then(|v| v.parse::<f32>().ok()).filter(|h| h.is_finite() && *h > 0.).unwrap_or(crate::table::DEFAULT_HEIGHT);
+        let height = e.attr("height").and_then(|v| v.parse::<f32>().ok()).filter(|h| h.is_finite() && *h > 0.).unwrap_or(crate::table_model::DEFAULT_HEIGHT);
         let named = |k: &str| e.attr(k).filter(|v| !v.is_empty()).map(str::to_string);
         let width = e.attr("width").and_then(|v| v.parse::<f32>().ok()).filter(|w| w.is_finite() && *w > 0.);
-        let mut b = Block::new(BlockKind::DataTable(crate::table::TableRef { doc_id: named("doc-id"), src: src.to_string(), table: named("table"), view: named("view"), height, width }), RichText::default());
+        let mut b = Block::new(BlockKind::DataTable(crate::table_model::TableRef { doc_id: named("doc-id"), src: src.to_string(), table: named("table"), view: named("view"), height, width }), RichText::default());
         b.comments = ids_attr(e);
         out.push(b);
         return;

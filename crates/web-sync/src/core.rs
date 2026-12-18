@@ -14,8 +14,7 @@
 use fdl_core::merge_file::{self, FileMerge, Kind};
 use fdl_core::remote::cloud::api::{self, FileVersion, Library, Usage, User};
 use fdl_core::remote::cloud::conflict;
-use fdl_core::remote::cloud::e2ee::account::{Asked, Asking, DeviceKeys};
-use fdl_core::remote::cloud::local::{self, Api, Device, Done, Home, Keys, Link, Run};
+use fdl_core::remote::cloud::local::{self, Api, Device, Done, Home, Link, Run};
 use fdl_core::remote::cloud::status::{Phase, SyncState};
 use fdl_core::remote::cloud::{QuietCloud, now};
 use fdl_core::remote::engine::{Dir, Folder, Local, Outcome};
@@ -85,27 +84,8 @@ pub struct Worker {
     /// Names given here the service hasn't taken yet (offline): asked again, and not undone by
     /// the account's list still saying the old one ([`Worker::follow_names`]).
     naming: HashMap<String, String>,
-    /// This browser asking a device with the keys to let it in (允许), and the digits it showed.
-    asking: Option<(Asking, Option<String>)>,
     /// Encrypted libraries' names, opened (by id, with the sealed name they came from).
     names: RefCell<HashMap<String, (String, String)>>,
-}
-
-/// Where this browser stands on end-to-end encryption, for the page (cloud-e2ee.md §6.3: every
-/// browser is let in by a device that has the keys, or by a phone scanning the page's code).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum Unlock {
-    /// The service doesn't encrypt.
-    Off,
-    /// The account has no device with keys yet: a browser isn't the first to hold them (its code
-    /// comes from the server), so the person opens Quiet on a computer or phone first.
-    NeedsApp,
-    /// This browser has the keys.
-    Ready,
-    /// Waiting for 允许 on a device with the keys (`pairing`: the request, for the code to scan);
-    /// `digits` once the other device answered, to compare with its screen.
-    Asking { pairing: String, digits: Option<String> },
 }
 
 fn other(e: impl std::fmt::Display) -> Error { Error::Local(e.to_string()) }
@@ -120,7 +100,7 @@ pub fn server_base(data: &Path, origin: &str) -> String { local::selected(data).
 /// (`<data>/cloud/<host>/session`, in OPFS) and syncs with it from now on. The worker starts over
 /// on it. `http` reaches the server across origins; nothing goes through quiet.md.
 pub fn connect(data: &Path, http: Arc<dyn Http + Send + Sync>, link: &str) -> Result<String> {
-    let c = local::Connection::parse(link).ok_or_else(|| Error::Other("not a connection link".into()))?;
+    let c = fdl_core::app_url::Connection::parse(link).ok_or_else(|| Error::Other("not a connection link".into()))?;
     local::connect_in(&Home::at(data, &c.base), http, &c, "web")?;
     local::select(data, Some(&c.base))?;
     Ok(c.base)
@@ -135,7 +115,7 @@ impl Worker {
         let opened = vfs::read(home.dir().join("web").join("opened.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let user = home.load().user;
         Ok(Worker { home, root: root.into(), http, device: Device { id, name: device_name.into() }, user, opened, gens: HashMap::new(), next_ver: 1, replaced: HashMap::new(),
-            states: HashMap::new(), failures: HashMap::new(), from_page: HashSet::new(), resend: HashSet::new(), done: HashSet::new(), moves: vec![], naming: HashMap::new(), asking: None, names: RefCell::new(HashMap::new()) })
+            states: HashMap::new(), failures: HashMap::new(), from_page: HashSet::new(), resend: HashSet::new(), done: HashSet::new(), moves: vec![], naming: HashMap::new(), names: RefCell::new(HashMap::new()) })
     }
 
     /// The account's calls with the browser's session: a cookie for Quiet's service (app.quiet.md's
@@ -184,73 +164,14 @@ impl Worker {
         Some(n)
     }
 
-    /// Makes sure this browser has the account's keys (`Home::ensure_keys`: what is kept here); else
-    /// asks a device with them to let it in. An account with none yet isn't set up from a browser.
-    pub fn keys(&mut self) -> Result<Unlock> {
-        if let Some((a, d)) = &self.asking { return Ok(Unlock::Asking { pairing: a.id().to_string(), digits: d.clone() }) }
-        let api = self.api();
-        // Never set up here: with no device on the account's list, the apps go first (under `default`;
-        // under `opt-in` such an account simply has nothing encrypted, and nothing is said).
-        let mode = self.home.e2ee_mode(&api);
-        if self.home.device_keys().is_none() && mode != "off"
-            && fdl_core::remote::cloud::e2ee::account::KeyService::key_log(&api, 0).map_err(|e| Error::Locked(e.0))?.is_empty() {
-            return Ok(if mode == "default" { Unlock::NeedsApp } else { Unlock::Off })
-        }
-        match self.home.ensure_keys(&api, &self.device)? {
-            Keys::Off => Ok(Unlock::Off),
-            Keys::Ready => Ok(Unlock::Ready),
-            Keys::NeedsDevice => {
-                let a = Asking::start(&self.api(), DeviceKeys::generate(&self.device.id), &self.device.name).map_err(|e| Error::Locked(e.0))?;
-                let pairing = a.id().to_string();
-                self.asking = Some((a, None));
-                Ok(Unlock::Asking { pairing, digits: None })
-            }
-        }
+    /// 输入恢复码 (cloud-e2ee-removal.md): the account's recovery code (or an older one's 24 words) opens the
+    /// keys for this run, nothing written; the encrypted libraries that waited open, and are made plaintext
+    /// as they sync. The error starts `recovery: `, as the apps' does (what the page says of it).
+    pub fn recover(&mut self, text: &str) -> Result<()> {
+        self.home.unlock_with_code(&self.api(), text).map_err(|e| Error::Locked(format!("recovery: {e}")))
     }
 
-    /// One look at the request (the script, every few seconds while it's open). The digits are
-    /// answered here at once: the device with the keys is where they are compared, and 允许 there
-    /// is what lets this browser in. A request that failed (stopped there, run out) goes: `keys` asks again.
-    pub fn ask_step(&mut self) -> Result<Unlock> {
-        let api = self.api();
-        let Some((a, digits)) = self.asking.as_mut() else { return self.keys() };
-        let r: fdl_core::remote::cloud::e2ee::Result<Option<fdl_core::remote::cloud::e2ee::account::Unlocked>> = (|| loop {
-            match a.step(&api)? {
-                Asked::Waiting => return Ok(None),
-                Asked::Digits(d) => { *digits = Some(d); a.confirm(&api, true)? }
-                Asked::Done(u) => return Ok(Some(u)),
-            }
-        })();
-        match r {
-            Ok(None) => Ok(Unlock::Asking { pairing: a.id().to_string(), digits: digits.clone() }),
-            Ok(Some(u)) => {
-                self.asking = None;
-                self.home.keep_unlocked(u);
-                Ok(Unlock::Ready)
-            }
-            Err(e) => { self.asking = None; Err(Error::Locked(e.0)) }
-        }
-    }
-
-    /// 用恢复码找回 (cloud-e2ee.md §9.3, the fallback): the recovery code (or an older one's 24 words), or the recovery password
-    /// (`password`), let this browser in without another device; the request it had open goes.
-    /// The errors start `recovery: ` / `password: `, as the apps' do (what the page says of them).
-    pub fn recover(&mut self, text: &str, password: bool) -> Result<Unlock> {
-        let api = self.api();
-        let r = if password { self.home.recover_with_password(&api, &self.device, text).map_err(|e| Error::Locked(format!("password: {}", e)))
-        } else {
-            let rk = fdl_core::remote::cloud::e2ee::recovery::RecoveryKey::parse(text).map_err(|e| Error::Locked(format!("recovery: {}", e.0)))?;
-            fdl_core::remote::cloud::e2ee::account::recover(&api, &rk, DeviceKeys::generate(&self.device.id), &self.device.name).map(|u| { self.home.keep_unlocked(u); }).map_err(|e| Error::Locked(format!("recovery: {}", e.0)))
-        };
-        r?;
-        self.stop_asking();
-        Ok(Unlock::Ready)
-    }
-
-    /// The page left (signing out) or gave up: the request goes.
-    pub fn stop_asking(&mut self) { if let Some((mut a, _)) = self.asking.take() { a.refuse(&self.api()) } }
-
-    /// Encrypted libraries asked to open before this browser was let in: opened once it is.
+    /// Encrypted libraries asked to open before this browser had the keys: opened once the recovery code opens them.
     pub fn waiting(&self) -> Vec<String> { vfs::read(self.home.dir().join("web").join("waiting.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
     fn save_waiting(&self, ids: &[String]) -> Result<()> {
         let p = self.home.dir().join("web").join("waiting.json");
@@ -386,7 +307,6 @@ impl Worker {
     pub fn forget_all(&mut self) -> Result<()> {
         for id in self.opened.iter().map(|o| o.id.clone()).collect::<Vec<_>>() { self.close(&id)? }
         self.home.forget_token();
-        self.stop_asking();
         // This browser's end-to-end keys go with the account (the script clears what IndexedDB kept).
         self.home.forget_device_keys();
         self.names.borrow_mut().clear();
@@ -419,7 +339,7 @@ impl Worker {
         }
         // The person's files only: a library's own records (`.quiet/`: the devices' metadata, pins
         // and order) mean nothing in a list or a zip, and come back from the cloud with a sign-in.
-        out.retain(|p| !p.components().any(|c| c.as_os_str() == fdl_core::store::INTERNAL));
+        out.retain(|p| !p.components().any(|c| c.as_os_str() == fdl_core::library_paths::INTERNAL));
         out.sort();
         out
     }

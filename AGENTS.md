@@ -36,7 +36,7 @@ scripts/check.sh --full           # before a release (CI runs it too): every tes
 
 The first two build in the `quick` profile (Cargo.toml: the workspace at opt-level 1 and incremental, dependencies optimised) into `target/quick`. Only Markdown, `docs/` or `site/` changed: no Rust is built; only `cloud/`: its `npm test`. What the push tier leaves out (the release profile, clippy without `devtools`, Rust when no Rust changed) the nightly full CI covers; a red nightly is fixed first. After changes to the editing engine, run more random seeds with `FDL_FUZZ_SEEDS=2000 cargo test --profile quick -p fdl_core random_edits`.
 
-For refactors that only move code, compare before-and-after screenshots with `tools/harness/compare.py`. They must match pixel for pixel. See tools/harness/README.md.
+For refactors that only move code, compare before-and-after screenshots with `tools/harness/compare.py`. They must match pixel for pixel. See tools/harness/README.md. Once such a commit is on main, add it to `.git-blame-ignore-revs` so `git blame` skips it (run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once per clone).
 
 To check every commit automatically, run `git config core.hooksPath scripts/hooks`.
 

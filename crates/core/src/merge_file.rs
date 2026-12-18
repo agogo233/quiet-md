@@ -67,7 +67,7 @@ fn write(doc: &Document, ours: &str, kind: Kind) -> String {
     // the merged 属性 (`merge::merge3` merges them property by property), framed as ours were
     let front = markdown::front_matter(ours).0;
     let front = doc.props.as_deref().map_or_else(|| front.to_string(), |yaml| markdown::framed_front(yaml, front));
-    markdown::write_file_with(doc, &front, &Options { original: Some(ours), ..Default::default() }).text
+    markdown::write_file_with(doc, &front, &Options { original: Some(ours), tables: Some(crate::table::block_markdown), ..Default::default() }).text
 }
 
 /// The name for the conflict copy of `stem.ext`: `周报（冲突 · iPad · 11-22 14.30）.xml`,

@@ -152,13 +152,13 @@ pub fn items(read_only: bool, caret: bool) -> &'static [Item] {
 impl Item {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Item::Cut => crate::settings::text("剪切"),
-            Item::Copy => crate::settings::text("复制"),
-            Item::Paste => crate::settings::text("粘贴"),
-            Item::Select => crate::settings::tr("选择", "Select"),
-            Item::SelectAll => crate::settings::text("全选"),
-            Item::Delete => crate::settings::text("删除"),
-            Item::Comment => crate::settings::text("评论"),
+            Item::Cut => crate::l10n::text("剪切"),
+            Item::Copy => crate::l10n::text("复制"),
+            Item::Paste => crate::l10n::text("粘贴"),
+            Item::Select => crate::l10n::tr("选择", "Select"),
+            Item::SelectAll => crate::l10n::text("全选"),
+            Item::Delete => crate::l10n::text("删除"),
+            Item::Comment => crate::l10n::text("评论"),
         }
     }
 }
@@ -430,7 +430,7 @@ impl Editor {
             })
         };
         let kind = self.core.kind_of(self.core.ordered().0.block).cloned();
-        let mark = |id: &'static str, icon: &'static str, a: Box<dyn Action>, on: bool| crate::design::Toggle::new(id).editor_icon(icon).pressed(on).on_mouse_down(MouseButton::Left, act(a, true));
+        let mark = |id: &'static str, icon: &'static str, a: Box<dyn Action>, on: bool| crate::design::Toggle::tool(id).editor_icon(icon).pressed(on).on_mouse_down(MouseButton::Left, act(a, true));
         let turn = |id: &'static str, icon: &'static str, a: Box<dyn Action>, on: bool| Button::ghost(id).sized(ButtonSize::Tool).editor_icon(icon).selected(on).on_mouse_down(MouseButton::Left, act(a, false));
         let is = |f: fn(&crate::model::BlockKind) -> bool| kind.as_ref().is_some_and(f);
         use crate::model::BlockKind as K;

@@ -4,7 +4,7 @@
 
 use crate::app::Workspace;
 use crate::design::{Dialog, Segment, Segmented, color, scrim};
-use crate::settings::{display_title, tr};
+use crate::l10n::{display_title, tr};
 use crate::ui::icon;
 use gpui::{prelude::FluentBuilder, *};
 use std::collections::HashSet;
@@ -69,7 +69,7 @@ impl Workspace {
     /// A row picked: its note opened at that block.
     fn pick_task(&mut self, doc: &str, ordinal: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.tasks_page = None;
-        self.open_at(doc, ordinal, window, cx);
+        self.open_at(doc, ordinal, crate::shell::OpenIn::default(), window, cx);
         if self.current.as_deref() == Some(doc) && let Some(ed) = self.editor.clone() {
             let f = ed.read(cx).focus.clone();
             window.focus(&f, cx);

@@ -14,7 +14,7 @@
 //! (nothing is queued to happen by surprise later); a Markdown file opened
 //! from the Finder or dropped on the window opens as always.
 
-use crate::settings::tr;
+use crate::l10n::tr;
 use crate::store::ListProgress;
 #[cfg(not(target_family = "wasm"))]
 use crate::store::{Entry, Store};
@@ -146,7 +146,7 @@ pub fn begin(store: &mut crate::shared_store::SharedStore, cx: &mut App) -> Opti
     if let Some(l) = cx.try_global::<Load>() {
         l.done?;
         let rows = store.list();
-        crate::entries::share_with_all(cx, rows.clone());
+        crate::app::entries::share_with_all(cx, rows.clone());
         return Some(rows)
     }
     let keys = store.top_folders().into_iter().map(|(k, ..)| k).collect();
@@ -230,8 +230,8 @@ const TEXTS: [&str; 5] = ["马上就好…", "正在载入文档库", "正在载
 
 /// 3,214 with the language's thousands mark.
 pub fn grouped(n: usize) -> String {
-    use crate::settings::Lang;
-    let mark = match crate::settings::lang() { Lang::Fr => "\u{202f}", Lang::Es => ".", _ => "," };
+    use crate::l10n::Lang;
+    let mark = match crate::l10n::lang() { Lang::Fr => "\u{202f}", Lang::Es => ".", _ => "," };
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
@@ -432,10 +432,10 @@ mod tests {
     /// Every language says it in its own words, the counts carried over.
     #[test]
     fn every_language_has_the_loading_words() {
-        use crate::settings::Lang;
+        use crate::l10n::Lang;
         for l in Lang::ALL.into_iter().filter(|l| !matches!(l, Lang::Zh | Lang::En)) {
             for k in TEXTS { assert!(crate::l10n::get(l, k).is_some(), "{l:?}: {k}"); }
-            let line = crate::settings::localized(l, "正在载入 {} / {} 篇", || "正在载入 3,214 / 15,000 篇".into(), || "en".into());
+            let line = crate::l10n::localized(l, "正在载入 {} / {} 篇", || "正在载入 3,214 / 15,000 篇".into(), || "en".into());
             assert!(line.contains("3,214") && line.contains("15,000") && line != "en", "{l:?}: {line}");
         }
     }

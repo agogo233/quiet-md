@@ -5,7 +5,7 @@ that a user asked to "install the Quiet skill and CLI". Follow the steps in
 order and use the section for the agent you are. Ask the user before changing
 their shell profile.
 
-Quiet is a local-first notes app. Its documents are files on the user's
+Quiet is a beautiful, lightweight, high-performance local notes app built in Rust, made for people and agents to work together. Its documents are files on the user's
 computer, and the `quiet` command reads and writes them. The `quiet-md` skill
 teaches you to use that command. Install both: the skill does nothing without
 the command.

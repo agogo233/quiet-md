@@ -34,26 +34,32 @@ Then `quiet ls` lists the folders the app has open: you are set.
 ## Commands
 
 ```
-quiet ls [FOLDER] [-r] [--kind doc|md|board|table]   what is there (no folder: the top folders)
+quiet ls [FOLDER] [-r] [--kind doc|md|board|table] [--paths]   what is there (no folder: the top folders); --paths: names to pass on
 quiet find WORDS… [--in FOLDER]        documents holding every word, with matching blocks and refs
 quiet outline DOC                      headings with refs and sizes: read this before a long document
 quiet read DOC#REF --section           one section (refs look like #3~k7f2); the whole: quiet read DOC
 quiet blocks DOC --kind todo --undone  blocks by kind, text, state
 quiet new TITLE [--in FOLDER] --md '…' a new document from Markdown (--kind md|board|table)
-quiet insert DOC --end-of HEADING --md '…'   add to a section (or --after REF, --start, --end)
+quiet insert DOC --end-of '## 风险' --md '…'  add to a section (or --after REF, --start, --end)
 quiet replace DOC#REF --section --md '…'     rewrite a block or a heading's section
 quiet set DOC#REF --text '…' | --done  change one block
+quiet replace-text DOC FIND WITH       every hit of a text, as it reads (bold, links… keep their style)
 quiet run script.js                    a JavaScript script against `lib`: many steps, one transaction
 quiet folders add PATH                 put a folder in the app's sidebar (where it is); folders remove NAME
-quiet open DOC#REF                     show the user a document in the app, at that block
+quiet open DOC#REF                     show the user a document in the app, at that block, without taking the keyboard
+quiet window front                     bring Quiet forward (or start it); also size 1280x800, center, fullscreen, status
+quiet render DOC[#REF] --png           draw it into a PNG as Quiet shows it, and look at the picture (--section, --theme dark)
 ```
 
-Paths start at a top folder's name (`Quiet.md/工作/周报`, extension optional);
-a title only one document has works too. New content is Markdown;
-`[[path or title]]` links another document. Reads print the document's
-**rev**: pass it back with `--expect-rev REV` when you write. Every write
-takes `--dry-run`. Use `quiet run` instead of many commands when the steps
-do not need your judgement in between.
+Paths start at a top folder's name (`Quiet.md/工作/周报`; the `.xml` and a
+last `/` optional; a folder holding a document of its own name is that
+document); a title only one document has works too. `quiet ls --paths` prints
+paths ready to pass on. A **REF** is what `outline` prints (`#3~k7f2`), a
+position (`#3`) or a heading's text (`'## 风险'`, `'#风险'` or `风险`). New
+content is Markdown; `[[path or title]]` links another document. Reads print
+the document's **rev**: pass it back with `--expect-rev REV` when you write.
+Every write takes `--dry-run` (prints the diff, writes nothing). Use `quiet run`
+instead of many commands when the steps do not need your judgement in between.
 
 **数据库.** Rows have ids (`r12`); values are text as the app shows them and
 are written as if pasted.
@@ -88,6 +94,35 @@ working through someone's comments.
 For everything else (the script API, conditions and date ranges, boards,
 history, imports) read `references/guide.md` next to this file, or run
 `quiet guide`; `quiet help COMMAND` shows one command.
+
+## Common pitfalls
+
+- **A write that changes nothing fails.** `replace-text` that finds nothing
+  exits 3 with `error[no_match]`, `set` on a block already so with
+  `error[no_change]`; a ref that names no block with `bad_ref` or
+  `stale_ref`. Each error's `hint` lists the closest text or headings with
+  their refs: pick one and retry. Never report an edit as done without the
+  `saved … rev OLD → NEW` line (or `"committed": true` in `--json`).
+- **Match text as it reads.** `replace-text` and `--quote` see the words, not
+  Markdown: write `重点`, not `**重点**` (marks are dropped with a note on
+  stderr when only the text matches; the style stays).
+- **Two headings of one text** fail with `ambiguous_ref` and their refs: use
+  the ref (`#7~p2ka`) of the one you mean.
+- **Refs go stale** when someone edits the document: on `stale_ref` run
+  `outline` again rather than guessing a position.
+- **Quote arguments** with `#`, spaces or `'` for the shell: `'周报#本周进展'`,
+  `--after '## 二、计划'`.
+- **Read stderr.** An option the command doesn't take did nothing, and says so:
+  `note: --to was ignored: not an option of quiet ls`. Check `quiet help
+  COMMAND` and run it again the right way.
+- **Look at what you drew.** After a table, equation, Mermaid diagram or
+  board, `quiet render 'DOC#REF' --png` (a board: `--region`/`--frame`) and
+  read the PNG it prints: text output can't show a broken diagram.
+- **`quiet window` needs Quiet running**, but for `front`, which starts it:
+  the others fail with `not_running`. Arrange the window only when the user
+  asks. `quiet open` shows the page in Quiet's window without bringing it
+  forward or taking the keyboard (the user may be typing elsewhere); add
+  `--focus` only when the user asks to switch to Quiet.
 
 ## Working in someone's library
 

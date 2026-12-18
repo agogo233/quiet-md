@@ -32,7 +32,7 @@ impl Session {
         let path = self.docs[i].path.clone();
         if let Some(spec) = arg(a, "version") {
             let v = self.version(&id, spec)?;
-            let lines = self.lib_of(&id)?.version_diff(&id, &v.name, None).map_err(|e| fail("io", format!("{e:#}")))?;
+            let lines = self.lib_of(&id)?.version_diff(&id, &v.name, None).map_err(crate::fail::Fail::from)?;
             return Ok(json!({ "path": path, "version": v.name, "time": date_ms(v.ms), "label": v.label, "diff": diff_lines(&lines) }));
         }
         // What the save after each version changed: from it to the next newer one (or now).
@@ -56,7 +56,7 @@ impl Session {
             self.pending.push(Pending::RestoreTable { id, version: v.name.clone() });
             return Ok(json!({ "path": self.docs[i].path, "restore": v.name, "time": date_ms(v.ms) }));
         }
-        let doc = self.lib_of(&id)?.version_document(&id, &v.name).map_err(|e| fail("io", format!("{e:#}")))?;
+        let doc = self.lib_of(&id)?.version_document(&id, &v.name).map_err(crate::fail::Fail::from)?;
         let d = &mut self.docs[i];
         if d.doc != doc { d.doc = doc; d.dirty = true; d.keep_version = true; }
         Ok(json!({ "path": d.path, "restore": v.name, "time": date_ms(v.ms) }))
@@ -185,7 +185,7 @@ impl Session {
         let mut out = vec![];
         let mut by_top: Vec<(String, Vec<String>)> = vec![];
         for (k, name, size) in unused.into_iter().filter(|(_, n, _)| want.as_ref().is_none_or(|w| w.contains(&n.as_str()))) {
-            out.push(json!({ "path": self.full_path(&k, &format!("{}/{name}", fdl_core::store::ASSETS)), "size": size }));
+            out.push(json!({ "path": self.full_path(&k, &format!("{}/{name}", fdl_core::library_paths::ASSETS)), "size": size }));
             match by_top.iter_mut().find(|(t, _)| *t == k) { Some((_, l)) => l.push(name), None => by_top.push((k, vec![name])) }
         }
         for (top, names) in by_top { self.pending.push(Pending::CleanAssets { top, names }); }
@@ -297,7 +297,7 @@ fn import_tree(store: &mut Store, top: &Path, t: &Scanned, root: &Path, parent: 
 fn keep_times(store: &mut Store, id: &str, src: &Path) {
     let md = matches!(kind_of_file(src), Ok(FileKind::Markdown));
     let mut front = if store.is_markdown(id) { fdl_core::markdown::front_matter_times(&store.front_matter_of(id)) } else { (None, None) };
-    if front == (None, None) && md { front = fdl_core::store::read_bounded(src, IMPORT_LIMIT).map(|b| fdl_core::siyuan::markdown_times(&String::from_utf8_lossy(&b))).unwrap_or_default(); }
+    if front == (None, None) && md { front = fdl_core::vfs::read_bounded(src, IMPORT_LIMIT).map(|b| fdl_core::siyuan::markdown_times(&String::from_utf8_lossy(&b))).unwrap_or_default(); }
     let file = fdl_core::vfs::file_times(src);
     if file.is_none() && front == (None, None) { return; }
     let now = fdl_core::time::now();
@@ -364,7 +364,7 @@ fn kind_of_file(p: &Path) -> R<FileKind> {
 /// `path` as a new document in folder `parent` (as the app's 导入): Markdown
 /// stays Markdown with its pictures copied in, CSV becomes a 数据表.
 pub(crate) fn import_file(store: &mut Store, top: &Path, path: &Path, parent: Option<&str>, root: Option<&Path>) -> R<String> {
-    let bytes = fdl_core::store::read_bounded(path, IMPORT_LIMIT)?;
+    let bytes = fdl_core::vfs::read_bounded(path, IMPORT_LIMIT)?;
     let text = String::from_utf8_lossy(&bytes);
     let text = text.trim_start_matches('\u{feff}');
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().trim().to_string();
@@ -376,7 +376,7 @@ pub(crate) fn import_file(store: &mut Store, top: &Path, path: &Path, parent: Op
             let mut doc = fdl_core::markdown::parse_file(text, &stem, path.parent());
             if let Some(dir) = path.parent() { fdl_core::markdown::wiki_images(&mut doc.blocks, dir, root); }
             // Its pictures copied in, as the app's 导入 does.
-            let assets = Store::assets_in(top);
+            let assets = fdl_core::library_paths::assets_in(top);
             let mut n = 0;
             let mut failed = None;
             crate::blocks::each_block(&mut doc.blocks, &mut |b| {
@@ -403,14 +403,14 @@ pub(crate) fn import_file(store: &mut Store, top: &Path, path: &Path, parent: Op
             store.create_board_in(&stem, &board, parent)
         }
     };
-    made.map_err(|e| fail("io", format!("{}: {e:#}", path.display())))
+    made.map_err(|e| crate::fail::Fail::at(e, &path.display().to_string()))
 }
 
 /// A picture a block shows from outside the library (`src` an absolute path
 /// or `file://` URL to an image that exists), and where its copy goes in
 /// `assets`: `<8 hex>-<name>.<ext>`, as the app names them. `n` tells copies apart.
 pub(crate) fn picture_copy(top: &Path, assets: &Path, src: &str, n: usize) -> Option<(PathBuf, PathBuf)> {
-    let from = PathBuf::from(fdl_core::markdown::percent_decode(src.strip_prefix("file://").unwrap_or(src)));
+    let from = PathBuf::from(fdl_core::paths::percent_decode(src.strip_prefix("file://").unwrap_or(src)));
     if !from.is_absolute() || from.starts_with(top) { return None; }
     let ext = from.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if !["jpeg", "jpg", "png", "gif", "webp", "bmp"].contains(&ext.as_str()) || !from.is_file() { return None; }

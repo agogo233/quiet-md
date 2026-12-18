@@ -6,7 +6,7 @@
 
 use super::view::Editor;
 use crate::design::{color, Avatar, Button, ButtonSize, Popover};
-use crate::settings::tr;
+use crate::l10n::tr;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::time::Duration;

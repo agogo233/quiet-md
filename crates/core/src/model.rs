@@ -218,6 +218,10 @@ pub struct Run {
     pub marks: Marks,
 }
 
+/// The object replacement character standing for an inline object (an
+/// equation, a file, a link to a page …) in a line's text; `Marks::inline` says which.
+pub const EQUATION: &str = "\u{fffc}";
+
 /// Plain text plus a run-length list of marks. `runs` always covers `text`
 /// exactly (sum of lens == text.len()), with no zero-length runs and adjacent
 /// runs having different marks.
@@ -835,10 +839,10 @@ pub enum BlockKind {
     File(FileBlock),
     /// 画板 (`<whiteboard type="excalidraw">`): an Excalidraw scene, shared
     /// between undo snapshots until it changes.
-    Board(std::sync::Arc<crate::whiteboard::Board>),
+    Board(std::sync::Arc<crate::board_model::Board>),
     /// 数据表 (`<datatable src=…/>`): a view onto a `.sqlite` file; the data
     /// lives in the file, the page only says which one.
-    DataTable(crate::table::TableRef),
+    DataTable(crate::table_model::TableRef),
     /// Any element we don't model; kept verbatim for round-tripping.
     Raw { tag: String, xml: String },
 }
@@ -1299,7 +1303,8 @@ impl Document {
                     let InlineKind::File(file) = &mut inline.kind else { continue };
                     if file.src_kind != "path" { continue }
                     let Some(new) = f(&file.src) else { continue };
-                    let attr = |s: &str| format!("path=\"{}\"", crate::docxml::esc_attr(s));
+                    // as `docxml` writes an attribute (no newline in a path)
+                    let attr = |s: &str| format!("path=\"{}\"", s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;"));
                     inline.xml = inline.xml.replacen(&attr(&file.src), &attr(&new), 1);
                     file.src = new;
                 }

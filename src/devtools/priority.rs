@@ -1,6 +1,6 @@
 //! Assertions for the temporary library in tools/harness/priority.py.
 use super::*;
-use crate::app::{RowMenu, Workspace};
+use crate::app::Workspace; use crate::shell::RowMenu;
 
 pub(super) fn step(phase: &str, ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     let dir = std::path::PathBuf::from(std::env::var_os("FDL_SHOTS").unwrap());
@@ -11,7 +11,7 @@ pub(super) fn step(phase: &str, ws: &mut Workspace, window: &mut Window, cx: &mu
             assert!(actual.origin.x >= visible.origin.x && actual.origin.y >= visible.origin.y
                 && actual.right() <= visible.right() && actual.bottom() <= visible.bottom(),
                 "frame {actual:?} exceeds work area {visible:?}");
-            assert_eq!(crate::settings::lang(), crate::settings::Lang::Fr);
+            assert_eq!(crate::l10n::lang(), crate::l10n::Lang::Fr);
             ws.row_menu = Some(RowMenu { id: ws.current.clone().unwrap(), pos: point(px(20.), px(100.)), corner: Anchor::TopLeft, from: None, batch: false, sub: false });
             cx.notify();
         }
@@ -24,7 +24,7 @@ pub(super) fn step(phase: &str, ws: &mut Workspace, window: &mut Window, cx: &mu
                 .flat_map(|b| &b.text.runs).filter_map(|r| r.marks.link.as_deref())
                 .find(|s| s.starts_with("quiet-wiki:") == (phase == "wiki")).unwrap().to_owned();
             // Dispatch the editor's internal navigation event. No system URL handler.
-            ws.editor.as_ref().unwrap().update(cx, |_, cx| cx.emit(crate::editor::view::EditorEvent::OpenRelative(link)));
+            ws.editor.as_ref().unwrap().update(cx, |_, cx| cx.emit(crate::editor::view::EditorEvent::OpenRelative(link, crate::shell::OpenIn::Here)));
         }
         "target" => {
             let path = ws.current.as_ref().and_then(|id| ws.store.file_path(id)).unwrap();

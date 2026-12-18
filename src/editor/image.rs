@@ -958,7 +958,7 @@ impl ImageUi {
             }
             // 设置 › 网络与隐私: with downloads off, only an image the user
             // retried is fetched.
-            if (!crate::settings::prefs().remote_images || !crate::net::network_allowed()) && !self.retried.contains_key(src) {
+            if !crate::prefs::prefs().remote_images && !self.retried.contains_key(src) {
                 return Src::Blocked;
             }
             self.remote.borrow_mut().entry(src.to_string()).or_insert(Remote::Queued);
@@ -1124,13 +1124,13 @@ fn error_el(w: f32, h: f32, missing: Option<&Path>, blocked: bool, border: Hsla,
         div().text_size(px(12.)).line_height(px(16.)).whitespace_nowrap().child(cut_middle(&crate::copy_path::shown(p), ((w - 30.) / 7.) as usize))
     });
     let body = if missing.is_some() {
-        (w > 58. && h > 58.).then(|| text(crate::settings::text("文件不存在")).into_any_element())
+        (w > 58. && h > 58.).then(|| text(crate::l10n::text("文件不存在")).into_any_element())
     } else if blocked && w > 220. && h > 58. {
-        Some(text("").flex().child(crate::settings::tr("未自动下载网络图片，", "Web image not downloaded. ")).child(link(crate::settings::tr("点击加载", "Load"))).into_any_element())
+        Some(text("").flex().child(crate::l10n::tr("未自动下载网络图片，", "Web image not downloaded. ")).child(link(crate::l10n::tr("点击加载", "Load"))).into_any_element())
     } else if w > 162. && h > 58. {
-        Some(text("").flex().child(crate::settings::text("加载失败，")).child(link(crate::settings::text("点击重试"))).into_any_element())
+        Some(text("").flex().child(crate::l10n::text("加载失败，")).child(link(crate::l10n::text("点击重试"))).into_any_element())
     } else if w > 58. && h > 58. {
-        Some(text("").child(link(crate::settings::text("点击重试"))).into_any_element())
+        Some(text("").child(link(crate::l10n::text("点击重试"))).into_any_element())
     } else {
         None
     };
@@ -1858,15 +1858,15 @@ impl Editor {
         let mut widths = vec![];
         if ok {
             let crop_btn = if small {
-                Toggle::new("itb-crop")
+                Toggle::tool("itb-crop")
                     .editor_icon("crop")
                     .disabled(true)
-                    .tip_above(crate::settings::text("图片过小，请放大后重试"), None)
+                    .tip_above(crate::l10n::text("图片过小，请放大后重试"), None)
             } else {
-                Toggle::new("itb-crop")
+                Toggle::tool("itb-crop")
                     .editor_icon("crop")
                     .pressed(cropping)
-                    .tip_above(if cropping { crate::settings::text("保存裁剪") } else { crate::settings::text("裁剪") }, None)
+                    .tip_above(if cropping { crate::l10n::text("保存裁剪") } else { crate::l10n::text("裁剪") }, None)
                     .on_mouse_down(
                         MouseButton::Left,
                         act(|e, id, window, cx| {
@@ -1883,7 +1883,7 @@ impl Editor {
             if reset {
                 bar = bar.child(
                     btn("itb-reset", "image-reset")
-                        .tip_above(crate::settings::text("重置图片"), None)
+                        .tip_above(crate::l10n::text("重置图片"), None)
                         .on_mouse_down(MouseButton::Left, act(|e, id, _, cx| e.reset_crop(id, cx))),
                 );
                 widths.push(tw::BUTTON);
@@ -1893,7 +1893,7 @@ impl Editor {
         }
         bar = bar.child(
             btn("itb-caption", "caption")
-                .tip_above(if has_caption { crate::settings::text("编辑描述") } else { crate::settings::text("添加描述") }, None)
+                .tip_above(if has_caption { crate::l10n::text("编辑描述") } else { crate::l10n::text("添加描述") }, None)
                 .on_mouse_down(MouseButton::Left, act(|e, id, window, cx| e.edit_caption(id, window, cx))),
         );
         widths.push(tw::BUTTON);
@@ -1904,9 +1904,9 @@ impl Editor {
             widths.push(tw::SEPARATOR);
         }
         let sides = [
-            ("itb-left", "align-left", crate::settings::text("左对齐"), Align::Left),
-            ("itb-center", "align-center", crate::settings::text("居中对齐"), Align::Center),
-            ("itb-right", "align-right", crate::settings::text("右对齐"), Align::Right),
+            ("itb-left", "align-left", crate::l10n::text("左对齐"), Align::Left),
+            ("itb-center", "align-center", crate::l10n::text("居中对齐"), Align::Center),
+            ("itb-right", "align-right", crate::l10n::text("右对齐"), Align::Right),
         ];
         // A phone held upright has no room for all three beside the sizes: one button showing the side
         // it is on, each press the next (左 → 中 → 右); the sizes leave out 25%, and 在文件中显示 goes.
@@ -1916,7 +1916,7 @@ impl Editor {
             let (_, ic, tip, _) = sides[at];
             let next = sides[(at + 1) % 3].3;
             bar = bar.child(
-                Toggle::new("itb-side").editor_icon(ic).tip_above(tip, None).on_mouse_down(
+                Toggle::tool("itb-side").editor_icon(ic).tip_above(tip, None).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |e, _, window, cx| {
                         cx.stop_propagation();
@@ -1931,7 +1931,7 @@ impl Editor {
         for (key, ic, tip, a) in sides.into_iter().filter(|_| !row && !tight) {
             let on = align == a;
             bar = bar.child(
-                Toggle::new(key)
+                Toggle::tool(key)
                     .editor_icon(ic)
                     .pressed(on)
                     .tip_above(tip, None)
@@ -1961,8 +1961,8 @@ impl Editor {
                 let lw = f32::from(window.text_system().shape_line(text.clone().into(), px(g.text), &[style.to_run(text.len())], None).width);
                 let on = now.is_some_and(|f| (f * 100. - pct as f32).abs() < 0.5);
                 bar = bar.child(
-                    Toggle::new(key).label(text).pressed(on)
-                        .tip_above(match pct { 25 => crate::settings::tr("页宽的 25%", "25% of the page"), 50 => crate::settings::tr("页宽的 50%", "50% of the page"), 75 => crate::settings::tr("页宽的 75%", "75% of the page"), _ => crate::settings::tr("页宽的 100%", "100% of the page") }, None)
+                    Toggle::tool(key).label(text).pressed(on)
+                        .tip_above(match pct { 25 => crate::l10n::tr("页宽的 25%", "25% of the page"), 50 => crate::l10n::tr("页宽的 50%", "50% of the page"), 75 => crate::l10n::tr("页宽的 75%", "75% of the page"), _ => crate::l10n::tr("页宽的 100%", "100% of the page") }, None)
                         .on_mouse_down(MouseButton::Left, cx.listener(move |e, _, window, cx| {
                             cx.stop_propagation();
                             window.prevent_default();
@@ -1975,9 +1975,9 @@ impl Editor {
         if !cropping {
             bar = bar.child(sep()).child(
                 btn("itb-copy", "copy")
-                    .tip_above(crate::settings::text("复制"), None)
+                    .tip_above(crate::l10n::text("复制"), None)
                     .on_mouse_down(MouseButton::Left, act(|e, id, _, cx| {
-                        if e.copy_image(id, cx) { e.toast_kind(ToastKind::Success, crate::settings::text("已复制图片"), cx); }
+                        if e.copy_image(id, cx) { e.toast_kind(ToastKind::Success, crate::l10n::text("已复制图片"), cx); }
                     })),
             );
             widths.extend([tw::SEPARATOR, tw::BUTTON]);
@@ -2014,7 +2014,7 @@ impl Editor {
             shown
         };
         if (src.starts_with("http://") || src.starts_with("https://")) && !cropping {
-            bar = bar.child(sep()).child(copy_btn("itb-link", src.to_string(), format!("{}\n{}", fit(src), crate::settings::tr("复制链接", "Copy Link")), crate::settings::tr("已复制链接", "Link copied")));
+            bar = bar.child(sep()).child(copy_btn("itb-link", src.to_string(), format!("{}\n{}", fit(src), crate::l10n::tr("复制链接", "Copy Link")), crate::l10n::tr("已复制链接", "Link copied")));
             widths.extend([tw::SEPARATOR, tw::BUTTON]);
         } else if let Some((path, there)) = self.img.on_disk(src).filter(|_| !cropping) {
             let target = if there { Some(path.clone()) } else { nearest_dir(&path) };
@@ -2028,7 +2028,7 @@ impl Editor {
             }
             if shows {
                 let abs = crate::copy_path::shown(&path);
-                bar = bar.child(copy_btn("itb-path", abs.clone(), format!("{}\n{}", fit(&abs), crate::settings::tr("复制图片路径", "Copy Image Path")), crate::settings::tr("已复制", "Copied")));
+                bar = bar.child(copy_btn("itb-path", abs.clone(), format!("{}\n{}", fit(&abs), crate::l10n::tr("复制图片路径", "Copy Image Path")), crate::l10n::tr("已复制", "Copied")));
                 widths.push(tw::BUTTON);
             }
             if let Some(target) = target {
@@ -2557,7 +2557,7 @@ impl Editor {
             .absolute()
             // Windows and Linux draw their caption buttons in the header's top right: clear the row;
             // touch: under the status bar, a 44pt target
-            .top(px(if touch { f32::from(window.insets().safe_area.top) + 8. } else if cfg!(any(target_os = "windows", target_os = "linux")) { crate::app::HEADER_H + 12. } else { 20. }))
+            .top(px(if touch { f32::from(window.insets().safe_area.top) + 8. } else if cfg!(any(target_os = "windows", target_os = "linux")) { crate::design::HEADER_H + 12. } else { 20. }))
             .right(px(if touch { 16. } else { 20. }))
             .size(px(if touch { 44. } else { 40. }))
             .rounded_full()
@@ -2624,22 +2624,22 @@ impl Editor {
             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             // A diagram is one picture, not turned.
             .when(lb.diagram.is_none(), |d| {
-                d.child(tool("lb-prev", "chevron-left", crate::settings::text("上一张"), lb.ix > 0, |e, _, cx| e.lb_go(-1, cx)))
+                d.child(tool("lb-prev", "chevron-left", crate::l10n::text("上一张"), lb.ix > 0, |e, _, cx| e.lb_go(-1, cx)))
                     .child(label(format!("{}/{}", lb.ix + 1, n), 0.))
-                    .child(tool("lb-next", "chevron-right", crate::settings::text("下一张"), lb.ix + 1 < n, |e, _, cx| e.lb_go(1, cx)))
+                    .child(tool("lb-next", "chevron-right", crate::l10n::text("下一张"), lb.ix + 1 < n, |e, _, cx| e.lb_go(1, cx)))
                     .child(sep())
             })
-            .child(tool("lb-out", "zoom-out", crate::settings::text("缩小"), lb.scale > 0.1 + 1e-4, |e, _, cx| e.lb_zoom(1. / 1.15, cx)))
+            .child(tool("lb-out", "zoom-out", crate::l10n::text("缩小"), lb.scale > 0.1 + 1e-4, |e, _, cx| e.lb_zoom(1. / 1.15, cx)))
             .child(label(format!("{}%", (lb.scale * 100.).round() as i32), 40.))
-            .child(tool("lb-in", "zoom-in", crate::settings::text("放大"), lb.scale < 5. - 1e-4, |e, _, cx| e.lb_zoom(1.15, cx)))
+            .child(tool("lb-in", "zoom-in", crate::l10n::text("放大"), lb.scale < 5. - 1e-4, |e, _, cx| e.lb_zoom(1.15, cx)))
             .child(if fitted {
-                tool("lb-size", "fit-page", crate::settings::text("适应页面"), true, |e, _, cx| e.lb_toggle(cx))
+                tool("lb-size", "fit-page", crate::l10n::text("适应页面"), true, |e, _, cx| e.lb_toggle(cx))
             } else {
-                tool("lb-size", "one-to-one", crate::settings::text("原始尺寸"), true, |e, _, cx| e.lb_toggle(cx))
+                tool("lb-size", "one-to-one", crate::l10n::text("原始尺寸"), true, |e, _, cx| e.lb_toggle(cx))
             })
             .child(sep())
-            .when(lb.diagram.is_none(), |d| d.child(tool("lb-rotate", "rotate-ccw-square", crate::settings::text("旋转"), true, |e, _, cx| e.lb_rotate(cx))))
-            .child(tool("lb-download", "download", crate::settings::text("下载"), true, |e, _, cx| e.lb_download(cx)));
+            .when(lb.diagram.is_none(), |d| d.child(tool("lb-rotate", "rotate-ccw-square", crate::l10n::text("旋转"), true, |e, _, cx| e.lb_rotate(cx))))
+            .child(tool("lb-download", "download", crate::l10n::text("下载"), true, |e, _, cx| e.lb_download(cx)));
         // Touch: fingers zoom; the pill keeps to pointers.
         let pill = div().absolute().bottom(px(20.)).left_0().w(px(vw)).flex().justify_center().opacity(if touch { 0. } else { chrome }).when(!touch, |d| d.child(pill));
 
@@ -2809,10 +2809,10 @@ impl Editor {
     pub(super) fn size_new_image(&self, b: &mut Block) {
         if !matches!(b.kind, BlockKind::Image { .. }) { return }
         // 插入图片的对齐方式 (#606): centred unless set to the left.
-        if crate::settings::prefs().image_align == "left" { b.align = Align::Left }
+        if crate::prefs::prefs().image_align == "left" { b.align = Align::Left }
         let BlockKind::Image { width, share, .. } = &mut b.kind else { return };
         let page = self.content_width();
-        let part = match crate::settings::prefs().image_width.as_str() { "25" => 0.25, "half" | "50" => 0.5, "75" => 0.75, "fit" | "100" => 1., _ => return };
+        let part = match crate::prefs::prefs().image_width.as_str() { "25" => 0.25, "half" | "50" => 0.5, "75" => 0.75, "fit" | "100" => 1., _ => return };
         // a share of the page (as 25 / 50 / 75 / 100% on its bar), so it shows so on every device
         *width = Some((page * part).round());
         *share = Some(part);
@@ -2972,7 +2972,7 @@ impl Editor {
     /// to) and adopts any already cached. With 网络图片 turned off they stay
     /// links; a failed download too.
     pub(super) fn adopt_pasted(&mut self, urls: Vec<String>, cx: &mut Context<Self>) {
-        if urls.is_empty() || !crate::settings::prefs().remote_images || !crate::net::network_allowed() { return }
+        if urls.is_empty() || !crate::prefs::prefs().remote_images { return }
         {
             let mut pasted = PASTED.lock().unwrap_or_else(|e| e.into_inner());
             for url in urls {
@@ -3286,7 +3286,7 @@ pub(crate) fn local_image_path(line: &str) -> Option<PathBuf> {
 /// (`file:///C:/…` on Windows). None for a URL, `data:` or a relative path.
 pub(crate) fn local_file(src: &str) -> Option<PathBuf> {
     // `file://…?lastModify=…` (Obsidian, Typora): the file without the query.
-    if let Some(p) = crate::markdown::file_url(src) { return p.fs_is_absolute().then_some(p) }
+    if let Some(p) = fdl_core::paths::file_url(src) { return p.fs_is_absolute().then_some(p) }
     let p = Path::new(src);
     (p.fs_is_absolute() && !src.contains("://")).then(|| p.to_path_buf())
 }

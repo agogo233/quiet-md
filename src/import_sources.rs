@@ -2,7 +2,7 @@
 //! computer. The 从其他应用导入… panel (`transfer`) lists from here; each source
 //! says what to pick and which import brings it in.
 
-use crate::settings::tr;
+use crate::l10n::tr;
 use crate::transfer::ImportKind;
 use fdl_core::vfs::{KindExt as _, PathExt as _};
 use std::path::{Path, PathBuf};

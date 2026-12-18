@@ -103,7 +103,8 @@ pub fn metrics(size: f32, weight: FontWeight) -> (f32, f32, FontWeight, bool) {
 
 // ---- UI: hover popover, 按钮设置 panel, clicks
 
-use super::core::{EQUATION, Pos, Selection};
+use super::core::{Pos, Selection};
+use crate::model::EQUATION;
 use super::link::is_link_input;
 use super::overlays::{Probe, at};
 use super::view::{Editor, EditorEvent, Menu};
@@ -188,9 +189,9 @@ impl BtnUi {
 
 fn text_error(t: &str) -> Option<&'static str> {
     if t.trim().is_empty() {
-        Some(crate::settings::text("按钮不能为空"))
+        Some(crate::l10n::text("按钮不能为空"))
     } else if t.chars().count() > MAX_TEXT {
-        Some(crate::settings::text("按钮文字不能超过 200 个字"))
+        Some(crate::l10n::text("按钮文字不能超过 200 个字"))
     } else {
         None
     }
@@ -198,7 +199,7 @@ fn text_error(t: &str) -> Option<&'static str> {
 
 impl Editor {
     /// The button at window point `p`.
-    fn button_under(&self, p: Point<Pixels>) -> Option<Pos> {
+    pub(super) fn button_under(&self, p: Point<Pixels>) -> Option<Pos> {
         self.cache.borrow().iter().find_map(|(id, l)| l.button_at(p).map(|ix| Pos::new(*id, ix)))
     }
 
@@ -246,7 +247,7 @@ impl Editor {
         }
         if let Some(l) = self.core.doc_link_at(at) {
             if super::text::DOC_TITLES.with(|t| t.borrow().contains_key(&l.id)) {
-                cx.emit(EditorEvent::OpenDoc(l.id));
+                cx.emit(EditorEvent::OpenDoc(l.id, self.link_ui.click_in));
             }
             return;
         }
@@ -260,11 +261,11 @@ impl Editor {
                 if is_link_input(src) {
                     if !crate::editor::link::follow(cx, src) { self.toast_kind(ToastKind::Info, crate::editor::link::not_opened(), cx); }
                 } else {
-                    self.toast_kind(ToastKind::Error, crate::settings::tr("请输入有效的链接", "Enter a valid link"), cx);
+                    self.toast_kind(ToastKind::Error, crate::l10n::tr("请输入有效的链接", "Enter a valid link"), cx);
                 }
             }
             ButtonAction::DuplicatePage => cx.emit(EditorEvent::Duplicate),
-            ButtonAction::FollowPage => self.toast(crate::settings::text("当前位置暂不支持该功能"), cx),
+            ButtonAction::FollowPage => self.toast(crate::l10n::text("当前位置暂不支持该功能"), cx),
         }
     }
 
@@ -359,7 +360,7 @@ impl Editor {
             .child(
                 Button::ghost("btn-edit")
                     .icon("pen-line")
-                    .tip_above(crate::settings::text("编辑"), None)
+                    .tip_above(crate::l10n::text("编辑"), None)
                     .on_click(cx.listener(move |e, _, window, cx| e.open_button_panel(at_, window, cx))),
             );
         Some(at(self.rel(point(r.center().x - px(w / 2.), r.top() - px(4.))), Anchor::BottomLeft, el))
@@ -370,7 +371,7 @@ impl Editor {
     pub(super) fn insert_new_button(&mut self, action: ButtonAction, window: &mut Window, cx: &mut Context<Self>) {
         if self.markdown { return; }
         let mut button = InlineButton::new(action);
-        button.text = crate::settings::label(action.label());
+        button.text = crate::l10n::label(action.label());
         if let Some(p) = self.core.insert_button(&button) {
             self.changed(window, cx);
             self.open_button_panel(p, window, cx);
@@ -477,9 +478,9 @@ impl Editor {
             p.link_err = false;
             // The default text follows the type.
             let text = self.btn.text.read(cx).text.clone();
-            if text == old.label() || text == crate::settings::text(old.label()) {
-                p.preview.text = crate::settings::label(a.label());
-                self.btn.text.update(cx, |f, cx| f.set_text(crate::settings::text(a.label()), cx));
+            if text == old.label() || text == crate::l10n::text(old.label()) {
+                p.preview.text = crate::l10n::label(a.label());
+                self.btn.text.update(cx, |f, cx| f.set_text(crate::l10n::text(a.label()), cx));
             }
             self.btn.url.update(cx, |f, cx| f.set_text("", cx));
         }
@@ -502,8 +503,8 @@ impl Editor {
             let focused = field.read(cx).is_focused(window);
             Field::new(id).sized(FieldSize::Sm).focused(focused).when(err, |d| d.border_color(red)).child(field.clone())
         };
-        let label = |t: &'static str| div().pb(px(6.)).text_size(px(13.)).line_height(px(20.)).child(crate::settings::text(t));
-        let error = |t: &'static str| div().pt(px(4.)).text_size(px(12.)).line_height(px(18.)).text_color(red).child(crate::settings::text(t));
+        let label = |t: &'static str| div().pb(px(6.)).text_size(px(13.)).line_height(px(20.)).child(crate::l10n::text(t));
+        let error = |t: &'static str| div().pt(px(4.)).text_size(px(12.)).line_height(px(18.)).text_color(red).child(crate::l10n::text(t));
         let item = |last: bool| div().when(!last, |d| d.mb(px(16.)));
         let link = p.preview.action == ButtonAction::OpenLink;
 
@@ -544,7 +545,7 @@ impl Editor {
             .open(p.drop)
             .relative()
             .child(canvas(move |b, _, _| select_cell.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
-            .child(div().flex_1().child(crate::settings::text(p.preview.action.label())))
+            .child(div().flex_1().child(crate::l10n::text(p.preview.action.label())))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|e, _, _, cx| {
@@ -565,11 +566,11 @@ impl Editor {
             .track_scroll(&btn_scroll)
             .pt(px(12.))
             .px(px(12.))
-            .child(item(false).child(label(crate::settings::text("按钮文字"))).child(input("btn-text", &self.btn.text, p.text_err.is_some())).children(p.text_err.map(error)))
-            .child(item(false).child(label(crate::settings::text("按钮颜色"))).child(swatches))
-            .child(item(!link).child(label(crate::settings::text("执行操作"))).child(select))
+            .child(item(false).child(label(crate::l10n::text("按钮文字"))).child(input("btn-text", &self.btn.text, p.text_err.is_some())).children(p.text_err.map(error)))
+            .child(item(false).child(label(crate::l10n::text("按钮颜色"))).child(swatches))
+            .child(item(!link).child(label(crate::l10n::text("执行操作"))).child(select))
             .when(link, |d| {
-                d.child(item(true).child(label(crate::settings::text("超链接地址"))).child(input("btn-url", &self.btn.url, p.link_err)).when(p.link_err, |d| d.child(error(crate::settings::text("超链接不合法，请重新输入")))))
+                d.child(item(true).child(label(crate::l10n::text("超链接地址"))).child(input("btn-url", &self.btn.url, p.link_err)).when(p.link_err, |d| d.child(error(crate::l10n::text("超链接不合法，请重新输入")))))
             })
             .child(crate::design::scroll::bar("btn-panel-content", &btn_scroll, 0.));
         let footer = div()
@@ -579,8 +580,8 @@ impl Editor {
             .pb(px(12.))
             .flex()
             .justify_end()
-            .child(Button::outline("btn-cancel").sized(ButtonSize::Sm).label(crate::settings::text("取消")).on_click(cx.listener(|e, _, window, cx| e.close_button_panel(window, cx))))
-            .child(Button::primary("btn-ok").sized(ButtonSize::Sm).ml(px(8.)).label(crate::settings::text("确定")).on_click(cx.listener(|e, _, window, cx| e.submit_button(window, cx))));
+            .child(Button::outline("btn-cancel").sized(ButtonSize::Sm).label(crate::l10n::text("取消")).on_click(cx.listener(|e, _, window, cx| e.close_button_panel(window, cx))))
+            .child(Button::primary("btn-ok").sized(ButtonSize::Sm).ml(px(8.)).label(crate::l10n::text("确定")).on_click(cx.listener(|e, _, window, cx| e.submit_button(window, cx))));
         let el = Popover::new("btn-panel")
             .key_context("ButtonPanel")
             .w(px(PANEL_W))
@@ -620,7 +621,7 @@ impl Editor {
         for (i, act) in ACTIONS.into_iter().enumerate() {
             list = list.child(
                 MenuItem::new(("btn-action-opt", i))
-                    .label(crate::settings::text(act.label()))
+                    .label(crate::l10n::text(act.label()))
                     .checked(act == cur)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -651,12 +652,12 @@ impl Editor {
             .menu()
             .w(px(crate::design::menu_w::SM))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(MenuLabel::new(crate::settings::text("选择按钮类型")));
+            .child(MenuLabel::new(crate::l10n::text("选择按钮类型")));
         for (i, act) in ACTIONS.into_iter().enumerate() {
             el = el.child(
                 MenuItem::new(("btn-type", i))
                     .icon(action_icon(act))
-                    .label(crate::settings::text(act.label()))
+                    .label(crate::l10n::text(act.label()))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |e, _, window, cx| {

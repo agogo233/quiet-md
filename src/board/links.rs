@@ -48,7 +48,7 @@ use super::viewport::{Fit, FitOpts, zoom_to_fit_bounds};
 use super::{BoardEvent, BoardView};
 use crate::design::{self, Button, ButtonSize};
 use crate::input::{TextField, TextFieldEvent};
-use crate::settings::tr;
+use crate::l10n::tr;
 use gpui::*;
 use std::cell::RefCell;
 use std::collections::BTreeSet;

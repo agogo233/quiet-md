@@ -29,7 +29,7 @@ fn value_view_cut(base: &Base, f: &Field, v: &Value, wrap: bool, cut: Option<Rc<
             let other = f.opts.link_table.and_then(|t| base.table(t));
             chips().children(ids.iter().map(|id| {
                 let title = other.and_then(|t| t.record(*id).map(|r| t.title(r))).unwrap_or_default();
-                link_chip(if title.is_empty() { crate::settings::text("未命名记录") } else { &title })
+                link_chip(if title.is_empty() { crate::l10n::text("未命名记录") } else { &title })
             })).into_any_element()
         }
         Value::Files(fs) => chips().children(fs.iter().map(|a| div().flex_none().h(px(22.)).max_w(px(160.)).px(px(6.)).rounded(px(4.)).border_1().border_color(line()).flex().items_center().gap(px(4.))

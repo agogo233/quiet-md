@@ -30,8 +30,8 @@ pub fn run() {
     app.run(|cx: &mut App| {
         cx.set_cursor_hide_mode(CursorHideMode::Never);
         crate::input::bind_keys(cx);
-        crate::settings::show_lang(crate::settings::Lang::Zh);
-        crate::themes::load(&crate::settings::prefs().theme_id(), false, || cx.text_system().all_font_names());
+        crate::prefs::show_lang(crate::l10n::Lang::Zh);
+        crate::themes::load(&crate::prefs::prefs().theme_id(), false, || cx.text_system().all_font_names());
         open(cx);
         cx.on_window_closed(|cx, _| if cx.windows().is_empty() { cx.quit() }).detach();
         if !crate::devtools::scripted() { cx.activate(true); }
@@ -69,7 +69,7 @@ const PAGES: [(&str, &str, Page); 16] = [
     ("表格", "表头、行、勾选、选区、填色、分组、添加记录、统计", pages::grid),
     ("记录详情", "展开一条记录", pages::record),
     ("单元格编辑器", "日期、关联、编辑选项", pages::editors),
-    ("编辑器工具条", "Toggle、ButtonGroup、Toolbar；选中文字工具条、块手柄；Agent 面板的问 Codex", pages::toolbars),
+    ("编辑器工具条", "Toggle、ButtonGroup、Toolbar；选中文字工具条、块手柄；Agent 面板底部的已附给 Claude", pages::toolbars),
     ("同步", "云同步：设置 › 同步的各状态、文件夹行、侧栏标记、冲突提示条；Progress、Avatar、Spinner、StatusDot、Notice", sync::sync),
     ("版本历史", "版本历史抽屉的行：云端版本、Agent 的一轮、文件夹的改动和文件；设置 › 同步的 Git 镜像", history::history),
 ];
@@ -235,7 +235,7 @@ impl Render for Gallery {
             .child(div().flex().items_baseline().gap(px(10.))
                 .child(div().text_size(px(15.)).text_color(color::foreground()).child("组件库"))
                 .child(div().text_size(px(12.)).text_color(color::muted_foreground()).child(format!("点了 {} 次", self.clicks))))
-            .child(Segmented::new()
+            .child(Segmented::new("gallery-look")
                 .child(seg("light", "浅色", 0).on_click(cx.listener(|g, _, window, cx| { g.pair = false; crate::theme::set_dark(false); refresh(window, cx); })))
                 .child(seg("dark", "深色", 1).on_click(cx.listener(|g, _, window, cx| { g.pair = false; crate::theme::set_dark(true); refresh(window, cx); })))
                 .child(seg("pair", "浅深对照", 2).on_click(cx.listener(|g, _, window, cx| { g.pair = true; refresh(window, cx); }))));

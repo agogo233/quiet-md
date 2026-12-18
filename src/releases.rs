@@ -4,20 +4,15 @@
 //!
 //! The look of the list follows a changelog's quiet form (shadcn's, Linear's): a version and its date as a small heading, a muted outline badge
 //! on the current one, the points as a list. The newest stands open (its notes are long), the rest fold to one line each and open on a click.
-//! Only the newest `PAGE_SIZE` versions show at first;
-//! 「更早的版本」 loads the next page of `PAGE_SIZE` below them.
+//! Only the newest `PAGE_SIZE` versions show at first; 「更早的版本」 loads the next page of `PAGE_SIZE` below them.
 
 use std::collections::{HashMap, HashSet};
 
-use gpui::prelude::FluentBuilder;
 use gpui::*;
 
-use crate::app::Workspace;
-use crate::design::{color, Badge, Button, ButtonSize, Card, Pointer, Separator};
-use crate::settings::tr;
-use crate::theme;
+use crate::design::color;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Versions shown initially and added per click on 「更早的版本」.
 const PAGE_SIZE: usize = 5;
@@ -66,7 +61,7 @@ fn card_line(line: &'static str) -> Option<&'static str> {
 /// asset bundle, so an empty read is not cached.
 pub fn all() -> &'static [Release] {
     static READ: [std::sync::OnceLock<Vec<Release>>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
-    let zh = matches!(crate::settings::lang(), crate::settings::Lang::Zh | crate::settings::Lang::ZhTw);
+    let zh = matches!(crate::l10n::lang(), crate::l10n::Lang::Zh | crate::l10n::Lang::ZhTw);
     let slot = &READ[zh as usize];
     if let Some(cached) = slot.get() { return cached }
     let mut out: Vec<Release> = crate::assets::all()
@@ -85,42 +80,42 @@ pub fn current() -> Option<&'static Release> { all().iter().find(|r| r.version =
 
 thread_local! {
     /// Releases opened by a click past the newest, and the newest if folded.
-    static TOGGLED: std::cell::RefCell<HashSet<String>> = std::cell::RefCell::new(HashSet::new());
+    pub(crate) static TOGGLED: std::cell::RefCell<HashSet<String>> = std::cell::RefCell::new(HashSet::new());
     /// How many releases are shown on the page (starts at `PAGE_SIZE`, grows by `PAGE_SIZE`).
-    static SHOWN: std::cell::Cell<usize> = const { std::cell::Cell::new(PAGE_SIZE) };
+    pub(crate) static SHOWN: std::cell::Cell<usize> = const { std::cell::Cell::new(PAGE_SIZE) };
     /// Where each release's block was last laid out, by version: its top in the page's content and
     /// its height, with what the height depends on (open, language, text size, width).
-    static PLACED: std::cell::RefCell<HashMap<&'static str, Placed>> = std::cell::RefCell::new(HashMap::new());
+    pub(crate) static PLACED: std::cell::RefCell<HashMap<&'static str, Placed>> = std::cell::RefCell::new(HashMap::new());
 }
 
 /// Resets pagination to the newest `PAGE_SIZE` versions when opening 设置 › 更新日志.
 pub(crate) fn reset_page() { SHOWN.with(|s| s.set(PAGE_SIZE)); }
 
 /// How many of `total` releases are visible for `shown`, and whether older ones remain.
-fn page_slice(total: usize, shown: usize) -> (usize, bool) {
+pub(crate) fn page_slice(total: usize, shown: usize) -> (usize, bool) {
     let n = shown.min(total);
     (n, n < total)
 }
 
 /// Next page count after clicking 「更早的版本」.
-fn next_shown(shown: usize, total: usize) -> usize {
+pub(crate) fn next_shown(shown: usize, total: usize) -> usize {
     shown.saturating_add(PAGE_SIZE).min(total)
 }
 
 #[derive(Clone, Copy, PartialEq)]
-struct Shape { open: bool, lang: crate::settings::Lang, size: f32, width: f32 }
+pub(crate) struct Shape { pub(crate) open: bool, pub(crate) lang: crate::l10n::Lang, pub(crate) size: f32, width: f32 }
 
 #[derive(Clone, Copy)]
-struct Placed { shape: Shape, top: f32, height: f32 }
+pub(crate) struct Placed { pub(crate) shape: Shape, pub(crate) top: f32, pub(crate) height: f32 }
 
 /// Space kept built above and below the page's view, so a fast flick doesn't show a gap.
-const OVERDRAW: f32 = 800.;
+pub(crate) const OVERDRAW: f32 = 800.;
 
 /// Records where a release's block is laid out, in the page's content (`handle`, settings' scroll).
 /// A stand-in (the block not built, its last height kept) checks it still may be: at another width
 /// its height is stale, and moved into the view (what's above it changed) it would show as a gap.
 /// Either way it's forgotten and the page drawn again, building the block.
-fn place(version: &'static str, open: bool, lang: crate::settings::Lang, size: f32, stand_in: bool, handle: &ScrollHandle) -> impl IntoElement {
+pub(crate) fn place(version: &'static str, open: bool, lang: crate::l10n::Lang, size: f32, stand_in: bool, handle: &ScrollHandle) -> impl IntoElement {
     let handle = handle.clone();
     canvas(move |b, window, _| {
         let (area, offset) = (handle.bounds(), f32::from(handle.offset().y));
@@ -161,62 +156,6 @@ pub(crate) fn rich(s: &str) -> StyledText {
     }
     marks.sort_by_key(|(r, _)| r.start);
     StyledText::new(text).with_highlights(marks)
-}
-
-impl Workspace {
-    /// 设置 › 更新日志: the notes of every version, newest first.
-    pub(crate) fn changelog_page(&self, cx: &mut Context<Self>) -> AnyElement {
-        let releases = all();
-        let size = theme::ui_font();
-        let mut card = Card::new("changelog").w_full().overflow_hidden();
-        let total = releases.len();
-        let (n, has_more) = page_slice(total, SHOWN.with(|s| s.get()));
-        // Only the releases in and near the view are built; the rest stand as their last measured
-        // height (the page redraws every frame it scrolls, and laying out every version's notes made
-        // it stutter). One not measured yet, or whose shape changed, is built and measured.
-        let lang = crate::settings::lang();
-        let scroll = &self.settings_scroll;
-        let (from, to) = { let top = -f32::from(scroll.offset().y); (top - OVERDRAW, top + f32::from(scroll.bounds().size.height) + OVERDRAW) };
-        for (i, r) in releases[..n].iter().enumerate() {
-            let v = r.version.to_string();
-            let open = (i == 0) != TOGGLED.with(|t| t.borrow().contains(&v));
-            let away = PLACED.with(|p| p.borrow().get(r.version).copied()).filter(|p| p.shape.open == open && p.shape.lang == lang && p.shape.size == size && (p.top + p.height < from || p.top > to));
-            if let Some(p) = away {
-                card = card.child(div().w_full().h(px(p.height)).relative().child(place(r.version, open, lang, size, true, scroll)));
-                if i + 1 < n { card = card.child(Separator::new()); }
-                continue;
-            }
-            let toggle = { let v = v.clone(); cx.listener(move |_, _: &ClickEvent, _, cx| { TOGGLED.with(|t| { let mut t = t.borrow_mut(); if !t.remove(&v) { t.insert(v.clone()); } }); cx.notify() }) };
-            let head = div().id(SharedString::from(format!("release-{v}"))).w_full().flex().items_center().gap(px(8.)).cursor_control().on_click(toggle)
-                .child(crate::ui::icon(if open { "chevron-down" } else { "chevron-right" }, 14., color::muted_foreground()))
-                .child(div().text_size(px(size + 1.)).line_height(px(size + 7.)).font_weight(FontWeight::SEMIBOLD).text_color(color::foreground()).child(v.clone()))
-                .when(!r.date.is_empty(), |d| d.child(div().text_size(px(size)).text_color(color::muted_foreground()).child(r.date)))
-                .when(r.version == VERSION, |d| d.child(Badge::outline(tr("当前版本", "Current")).text_color(color::muted_foreground())));
-            let body = open.then(|| {
-                div().pl(px(22.)).pt(px(8.)).flex().flex_col().gap(px(6.)).text_size(px(size)).line_height(px(size + 8.)).text_color(color::foreground())
-                    .children(r.intro.iter().map(|p| div().text_color(color::muted_foreground()).child(rich(p))))
-                    .children(r.items.iter().map(|it| div().flex().flex_col().gap(px(4.))
-                        .child(div().flex().gap(px(8.)).child(div().flex_none().text_color(color::muted_foreground()).child("•")).child(div().flex_1().min_w_0().child(rich(it.text))))
-                        .children(it.sub.iter().map(|s| div().pl(px(16.)).flex().gap(px(8.)).child(div().flex_none().text_color(color::muted_foreground()).child("–")).child(div().flex_1().min_w_0().text_color(color::muted_foreground()).child(rich(s)))))))
-                    .children(r.outro.iter().map(|p| div().text_color(color::muted_foreground()).child(rich(p))))
-            });
-            card = card.child(div().w_full().px(px(16.)).py(px(12.)).flex().flex_col().relative().child(head).children(body).child(place(r.version, open, lang, size, false, scroll)));
-            if i + 1 < n { card = card.child(Separator::new()); }
-        }
-        let g = crate::design::geo();
-        div().w_full().flex().flex_col().gap(px(g.section_gap))
-            .child(div().w_full().flex().flex_col().gap(px(g.label_gap))
-                .child(crate::settings::caption(tr("所有版本", "All versions")))
-                .child(card)
-                .when(has_more, |d| d.child(div().w_full().pt(px(4.)).flex().justify_center()
-                    .child(Button::outline("changelog-older").sized(ButtonSize::Sm).label(tr("更早的版本", "Older versions"))
-                        .relative().children(crate::devtools::anchor_probe("changelog-older"))
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            SHOWN.with(|s| s.set(next_shown(s.get(), total)));
-                            cx.notify();
-                        }))))))
-            .into_any_element()
-    }
 }
 
 #[cfg(test)]
@@ -273,6 +212,8 @@ mod tests {
         assert_eq!((w.version, w.date, w.intro, w.items.len(), w.items[0].text, w.items[0].sub.clone(), w.outro), ("9.9.9", "2026-12-10", vec!["引言"], 2, "**甲**：一", vec!["子"], vec!["感谢贡献者。"]));
     }
 
+    #[test]
+    #[test]
     #[test]
     fn this_release_has_notes_in_its_own_format() {
         let here = all_with(false).into_iter().find(|r| r.version == env!("CARGO_PKG_VERSION"));

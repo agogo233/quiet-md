@@ -4,7 +4,11 @@
 //!   wait <ms> | key <keystroke> | type <text> | type @<file> | move x y | click x y |
 //!   dclick x y | rclick x y | drag x1 y1 x2 y2 | shot <name> | burst <name> n |
 //!   nav back | nav forward (a mouse's back / forward side button) |
-//!   rdown x y | rdragto x y | rup x y (the right button pressed, dragged, released) |
+//!   rdown x y | rdragto x y | rup x y (the right button pressed, dragged, released) | mclick x y (the middle button) |
+//!   clicktext / rclicktext / mclicktext <text> (click, right-click or middle-click the middle of that text in the
+//!   open page; `@<title>` an @文档 so titled; not there: exit code 3) |
+//!   pin (pins or unpins the tab in front) | tabbar <tabs> (the window's tabs, left to right, are these: each tab's
+//!   title, `*` before the one in front, `^` before a pinned one, e.g. `tabbar ^Alpha *Bravo`; else exit code 3) |
 //!   mods shift|cmd|alt|ctrl… (held for the mouse steps after it; `mods none` lets go) |
 //!   mark <text> (IME composition) | commit <text> | nkey <keystroke> (a native
 //!   key press through AppKit, so the active input method sees it) |
@@ -247,6 +251,35 @@ pub fn start(window: &mut Window, cx: &mut App) {
                         }
                     }
                 }
+                "clicktext" | "rclicktext" | "mclicktext" => {
+                    let needle = rest.trim().to_string();
+                    let at = handle.update(cx, |root, window, cx| {
+                        window.refresh();
+                        window.draw(cx).clear(cx);
+                        let ws = root.downcast::<crate::app::Workspace>().ok()?;
+                        ws.read(cx).editor.as_ref()?.read(cx).text_probe(&needle)
+                    }).ok().flatten();
+                    match at {
+                        Some(b) => {
+                            let (x, y) = (f32::from(b.center().x).round(), f32::from(b.center().y).round());
+                            eprintln!("devtools: {cmd} {needle:?} at {x} {y}");
+                            resolved = format!("{x} {y}");
+                            (match cmd { "rclicktext" => "rclick", "mclicktext" => "mclick", _ => "click" }, resolved.as_str())
+                        }
+                        None => { eprintln!("devtools: {cmd}: no {needle:?} in the open page"); std::process::exit(3); }
+                    }
+                }
+                "pin" => {
+                    let _ = handle.update(cx, |root, _, cx| if let Ok(ws) = root.downcast::<crate::app::Workspace>() { ws.update(cx, |w, cx| { let t = w.tabs.front(); w.toggle_tab_pin(t, cx); }) });
+                    continue
+                }
+                "tabbar" => {
+                    let want = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let have = handle.update(cx, |root, _, cx| root.downcast::<crate::app::Workspace>().ok().map(|ws| ws.read(cx).tabbar_probe())).ok().flatten().unwrap_or_default();
+                    if have == want { eprintln!("devtools: tabbar {have}"); continue }
+                    eprintln!("devtools: tabbar: wanted {want:?}, shown {have:?}");
+                    std::process::exit(3);
+                }
                 // `bounds <name>`: logs where a tracked control is drawn in a fresh frame,
                 // `devtools: bounds "<name>" <x> <y> <w> <h>` (points), for a script to compare.
                 "bounds" => {
@@ -362,7 +395,7 @@ pub fn start(window: &mut Window, cx: &mut App) {
                     let shown = handle.update(cx, |root, _, cx| {
                         let ws = root.downcast::<crate::app::Workspace>().ok()?;
                         let w = ws.read(cx);
-                        let id = match w.view { crate::app::View::Doc => w.current.as_deref()?, crate::app::View::Folder => w.folder_current.as_deref()?, _ => return None };
+                        let id = match w.view { crate::shell::View::Doc => w.current.as_deref()?, crate::shell::View::Folder => w.folder_current.as_deref()?, _ => return None };
                         w.entries.iter().find(|e| e.id == id).map(|e| e.title.trim().to_string())
                     }).ok().flatten();
                     if shown.as_deref() == Some(want) { eprintln!("devtools: showing {want:?}"); continue }
@@ -397,7 +430,7 @@ pub fn start(window: &mut Window, cx: &mut App) {
                         let ws = root.downcast::<crate::app::Workspace>().ok()?;
                         let w = ws.read(cx);
                         let title = |id: &str| w.entries.iter().find(|e| e.id == id).map_or_else(|| id.to_string(), |e| e.title.to_string());
-                        let page = match w.view { crate::app::View::Folder => w.folder_current.as_deref().map(title), _ => w.current.as_deref().map(title) };
+                        let page = match w.view { crate::shell::View::Folder => w.folder_current.as_deref().map(title), _ => w.current.as_deref().map(title) };
                         let mut open: Vec<String> = w.expanded.iter().map(|id| title(id)).collect();
                         open.sort();
                         let ed = w.editor.as_ref().map(|e| e.read(cx));
@@ -503,7 +536,7 @@ pub fn start(window: &mut Window, cx: &mut App) {
                             if window.needs_draw() { window.draw(cx).clear(cx); }
                             let ws = root.downcast::<crate::app::Workspace>().ok()?;
                             let w = ws.read(cx);
-                            Some(if w.view == crate::app::View::Settings { -f32::from(w.settings_scroll.offset().y) }
+                            Some(if w.view == crate::shell::View::Settings { -f32::from(w.settings_scroll.offset().y) }
                                  else { f32::from(w.editor.as_ref()?.read(cx).list.scroll_px_offset_for_scrollbar().y).abs() })
                         }).ok().flatten();
                         eprintln!("devtools: trace {label} {:.1} {}", start.elapsed().as_secs_f64() * 1e3, y.map_or("none".into(), |y| format!("{y:.1}")));
@@ -746,7 +779,7 @@ pub fn start(window: &mut Window, cx: &mut App) {
                         return;
                     }
                     // An open page (not a folder page) takes it as the editor's drop target does.
-                    let page = handle.update(cx, |ws, _, _| (!matches!(ws.view, crate::app::View::Default | crate::app::View::Folder)).then(|| ws.editor.clone()).flatten()).ok().flatten();
+                    let page = handle.update(cx, |ws, _, _| (!matches!(ws.view, crate::shell::View::Default | crate::shell::View::Folder)).then(|| ws.editor.clone()).flatten()).ok().flatten();
                     if let (Some(ed), Some(p)) = (page, paths.as_ref()) {
                         let p = p.clone();
                         handle.update(cx, |_, window, cx| ed.update(cx, |e, cx| {
@@ -1469,6 +1502,16 @@ fn run(cmd: &str, rest: &str, window: &mut Window, cx: &mut App) {
         // Synthesized right-button NSEvents report buttonNumber 0, so GPUI would
         // read them as left clicks; feed the right click to GPUI directly.
         "forget-uploads" => eprintln!("devtools: forgot {} uploads", crate::editor::image::forget_uploads(window, cx)),
+        "mclick" => {
+            let n = nums(rest);
+            if n.len() >= 2 {
+                let position = point(px(n[0]), px(n[1]));
+                let modifiers = Modifiers::default();
+                window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers }), cx);
+                window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Middle, position, modifiers, click_count: 1, first_mouse: false }), cx);
+                window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Middle, position, modifiers, click_count: 1 }), cx);
+            }
+        }
         "rclick" => {
             let n = nums(rest);
             if n.len() >= 2 {

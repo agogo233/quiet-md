@@ -6,7 +6,7 @@ use crate::fail::{R, fail};
 
 pub const HELP: &str = "quiet — read, search, edit and script a Quiet library
 
-  quiet ls [FOLDER] [-r] [--kind doc|md|board|table|folder] [--sort path|place|modified|created|title]
+  quiet ls [FOLDER] [-r] [--kind doc|md|board|table|folder] [--sort path|place|modified|created|title] [--paths]
   quiet find WORDS… [--in FOLDER] [--limit N]
   quiet outline DOC                      headings with refs and sizes
   quiet read DOC[#REF] [--section] [--as md|text|xml|json] [--max-chars N]
@@ -33,6 +33,7 @@ pub const HELP: &str = "quiet — read, search, edit and script a Quiet library
   quiet mv ITEM… FOLDER | quiet mv ITEM --before|--after ITEM | --start | --end [--in FOLDER]
   quiet duplicate ITEM [TITLE]           a copy beside it (\"TITLE 副本\")
   quiet pin|unpin ITEM…                  the sidebar's 置顶 list
+  quiet lock|unlock ITEM…                锁定: no change to it (or in it) until unlocked
   quiet info ITEM                        文档信息: where, times, 字数, size
   quiet props DOC [--icon E] [--cover FILE] [--width W] [--reading on|off] [--refs on|off] …
   quiet convert DOC --to md|doc [--force]   转换为 Markdown / Quiet 文档
@@ -56,7 +57,9 @@ pub const HELP: &str = "quiet — read, search, edit and script a Quiet library
   quiet assets [clean [NAME…]]           pictures and files no document uses
 
   quiet folders [add PATH | remove NAME | rename NAME NEW | order NAME…]   the sidebar's top-level folders
-  quiet open DOC[#REF] | --folder F | --trash   show it in Quiet, at that block
+  quiet open DOC[#REF] | --folder F | --trash   show it in Quiet, at that block (stays behind; --focus to come forward)
+  quiet window front|fullscreen|center|size WxH|move X,Y|maximize|minimize|status   Quiet's window
+  quiet render DOC[#REF] --png [--width N] [--theme dark] [--section]   draw it into a PNG, as Quiet shows it
   quiet sync login [--email]|logout|status|check|devices|on F|off F|now [F]|mirror [URL]|list-remote|clone LIB DEST|history DOC|restore DOC V|export DEST
   quiet sync deploy|connect LINK|recover ADDR|server [official|ADDR]|pair|rotate-key|upgrade-server
                                          Quiet's cloud sync (`quiet help sync`)
@@ -70,16 +73,20 @@ pub const HELP: &str = "quiet — read, search, edit and script a Quiet library
   quiet guide import [--in FOLDER] [--lang zh|en]   the 开始指南 as a new folder
   quiet help COMMAND                     one command in detail
 
-Writes take --dry-run (show the diff, write nothing) and --expect-rev REV.
+Writes take --dry-run (show the diff, write nothing) and --expect-rev REV. A
+write that would change nothing fails (no_match, no_change) and writes nothing.
 Paths start with a top-level folder: the first part is one of the folders Quiet
 has open on this computer (`quiet ls` lists them), e.g. Quiet Notes/工作/周报.
-DOC is such a path (extension optional), a path or title only one document
-has, or an id. REF is what outline/blocks print (#3~k7f2: position and
-fingerprint), a position (#2.1) or a heading's text. New things go to the
---in folder, else the first folder. Global: --library DIR (that folder on its
-own, paths starting in it), --json (or --format json): output and errors as
-JSON. Exit codes: 0 done; 2 usage, bad_args; 3 not_found, ambiguous, stale_ref;
-4 stale_rev, conflict; 1 the rest (io, confirm, exists, bad_kind…).
+DOC is such a path (extension and a last / optional; a folder holding a document
+of its own name is that document), a path or title only one document has, or an
+id; `quiet ls --paths` prints them. REF is what outline/blocks print (#3~k7f2:
+position and fingerprint), a position (#2.1) or a heading's text ('## 风险',
+'#风险' or 风险; two headings of it: ambiguous_ref, listing their refs). New
+things go to the --in folder, else the first folder. Global: --library DIR
+(that folder on its own, paths starting in it), --json (or --format json): output
+and errors as JSON. Exit codes: 0 done; 2 usage, bad_args; 3 not_found,
+no_match, no_change, ambiguous, bad_ref, stale_ref; 4 stale_rev, conflict; 1 the
+rest (io, confirm, exists, bad_kind…).
 
 quiet ships inside Quiet (https://quiet.md). On macOS, Settings › 连接
 Agent › 安装命令行工具 links it into ~/.local/bin (or link
@@ -90,15 +97,18 @@ skill: npx skills add s1dashu/quiet-md.";
 
 /// (names, usage and notes).
 const COMMANDS: &[(&[&str], &str)] = &[
-    (&["ls"], "quiet ls [FOLDER] [-r] [--kind doc|md|board|table|folder] [--sort path|place|modified|created|title]
+    (&["ls"], "quiet ls [FOLDER] [-r] [--kind doc|md|board|table|folder] [--sort path|place|modified|created|title] [--paths]
 
 Lists a folder; with none, the top-level folders: those Quiet has open, where each
 is on disk and whether it opens (two of one name: use its key, which --json
 shows, as the first part of a path). -r goes into subfolders. Each line:
 path, [kind], last modified. --sort place: the sidebar's order (as dragged);
-modified and created: newest first; the default is by path.
+modified and created: newest first; the default is by path. --paths: only
+each one's name as other commands take it (no extension, no date), one a line;
+--json gives it as arg.
 
-  quiet ls 工作 -r --kind doc"),
+  quiet ls 工作 -r --kind doc
+  quiet ls 工作 --kind doc --paths | while read -r d; do quiet outline \"$d\"; done"),
     (&["find", "search"], "quiet find WORDS… [--in FOLDER] [--limit N]
 
 Documents holding every word (any case) in their title or text, best first,
@@ -186,6 +196,7 @@ another document: in its own top-level folder first, then in the others (several
 there: ambiguous; write [[id]]).
 
   quiet insert 周报 --after '#3~k7f2' --md '- [ ] 补测试'
+  quiet insert 周报 --after '## 本周进展' --md '- 发布了 0.2.8'
   quiet insert 方案 --end-of 风险 --md '- 许可证需要审核，见 [[法务/清单]]'"),
     (&["replace"], "quiet replace DOC#REF [--section] --md TEXT|-
 
@@ -208,6 +219,7 @@ highlight (--highlight, the --bg colors). none clears one. A Markdown page
 keeps no numbering, colors or alignment (bad_kind). On a table, --nowrap turns
 自动换行 off for columns COLS (numbers from 1: 2,3; or all): their text keeps to
 one line, cut with an ellipsis; --wrap turns it back on. Markdown pages keep it.
+A block already so fails with no_change.
 
   quiet set 发布计划#'#7~p2ka' --done
   quiet set 周报#'本周进展' --seq-auto
@@ -217,7 +229,11 @@ one line, cut with an ellipsis; --wrap turns it back on. Markdown pages keep it.
 
 查找和替换 › 全部替换: every hit of FIND in the title and text (any case, as the
 find box), replaced, as one change; inline objects are left alone. --regex:
-FIND is a regular expression and WITH may use $1, ${name}.
+FIND is a regular expression and WITH may use $1, ${name}. Text matches as it
+reads: bold, italic, links and inline code need no Markdown, and keep their
+style. A FIND with Markdown marks (**粗**) that matches only as text is
+replaced so, with a note on stderr. No hit: no_match (exit 3), with the
+closest text and its refs, nothing written.
 
   quiet replace-text 周报 v1.2 v1.3
   quiet replace-text 周报 '(\\d+)月' '$1 月' --regex"),
@@ -550,7 +566,7 @@ is written. Top-level await and return work; a returned value is printed.
 Any operation by its name with JSON arguments, as `lib.call` in a script.
 Operations: ls find load outline read blocks links check history trash_list
 info props settings assets (reading; props and settings also write);
-insert replace remove move set create mkdir rename mv trash pin unpin
+insert replace remove move set create mkdir rename mv trash pin unpin lock unlock
 duplicate restore untrash import convert replace_text tidy_spacing
 comments comment_add comment_reply comment_edit comment_react comment_solve
 comment_reopen comment_delete
@@ -603,6 +619,50 @@ Quiet shows the change within a few seconds. --dry-run checks, writes nothing.
 
   quiet folders add ~/Documents/Notes
   quiet folders remove Notes"),
+    (&["window", "windows"], "quiet window front | fullscreen [--exit] | center [--screen N] | size WxH
+quiet window move X,Y [--screen N] | maximize | minimize | status [--json]
+
+Quiet's window, as the user would arrange it. `front` brings Quiet forward
+without changing what it shows, starting it when it isn't running; every other
+command needs it running (not_running, exit 1). The rest act on the front
+window, or the one --window names: its number in `status` (1 is the front
+one), its id, or words of its title.
+`size` and `move` are in points (what the system's display settings call the
+screen's size), `move` from the top-left of the window's screen, or of screen
+N (1 the main one; `status` lists them). `center` uses the screen's free part,
+without the menu bar and Dock. `fullscreen --exit` leaves full screen; size,
+move and center ask for that first (bad_state). Each prints the window as it
+is afterwards, as `status` does: number (* in front), size, place, screen,
+fullscreen or maximized, title. On Wayland an app may not place its windows:
+move and center fail with unsupported. --dry-run prints the request only.
+This talks to the running app over a channel of its own that only your user
+can open; a web page's `quietmd://` link can't move windows.
+
+  quiet window front
+  quiet window size 1280x800 && quiet window center
+  quiet window move 0,0 --screen 2
+  quiet window status --json"),
+    (&["render"], "quiet render DOC[#REF] --png [--out FILE.png] [--width N] [--scale N] [--theme light|dark] [--section]
+quiet render BOARD --png [--region X,Y,W,H | --elements ID,… | --frame NAME]
+
+Draws a document as Quiet shows it into a PNG, to look at what was written:
+tables, equations, Mermaid diagrams, code, pictures, embedded tables and
+boards, in the light or dark look. The app draws it out of sight: no window
+shows, the user's work is not interrupted, nothing in the library changes,
+and Quiet needn't be running. It takes a few seconds.
+A block (DOC#REF) is cut out of the page with a little margin; with
+--section a heading takes its whole section. --width is the page's width in
+points (900; a wide table may need more), --scale the pixels per point (2).
+A 画板 is its own picture, as its image export: all of it, or a rectangle of
+the board (--region, in its coordinates as `quiet board` lists them), some
+elements (--elements, labels go with their shapes) or a frame (--frame, its
+name or id). Without --out the picture goes to the temporary folder's
+quiet-render/, named after the document; the path is printed (--json: file,
+width, height). Needs macOS or Windows (unsupported elsewhere).
+
+  quiet render 周报 --png
+  quiet render '周报#本周进展' --section --png --theme dark
+  quiet render 架构图 --png --frame 登录流程 --out /tmp/login.png"),
     (&["sync"], "quiet sync login [--device | --email [ADDRESS] [--code CODE]] | logout [--everywhere] | status [--json] | check [--json]
 quiet sync devices [--json] | devices sign-out ID
 quiet sync on FOLDER [--join LIBRARY [--merge]] | off FOLDER | now [FOLDER] [--merge]
@@ -613,7 +673,7 @@ quiet sync connect LINK | connect ADDR KEY | connect - | recover ADDR [--wrangle
 quiet sync space [LIBRARY [--history | --duplicates] [--type T] [--sort S] [--limit N] [--offset N]] [--json]
 quiet sync space clear LIBRARY [--older-than 30d | --deleted | --internal | --path P…] | remove LIBRARY | purge LIBRARY
 quiet sync mirror [URL --in FOLDER [--branch B] [--token -] | --in FOLDER [--repo OWNER/NAME | --create NAME] [--branch B]] [--now] [--off] [--force]
-quiet sync e2ee [status] | setup | recover [--code CODE] | recovery-code | pair [--qr] | join [CODE] | allow [ID] [--wait S] | request | remove DEVICE | encrypt FOLDER
+quiet sync enter-code [--code CODE]
 
 Quiet's cloud sync. This computer's CLI and app are one device: one sign-in
 (kept in the system keychain), one set of synced folders. `login` opens the
@@ -662,22 +722,11 @@ the URL and the token: gh's own sign-in is used, so nothing is copied. Without
 URL it lists the mirrors; --now pushes them now; --off stops (the repository
 stays); --force overwrites a branch something else pushed to, or starts over
 when the folder's history changed (a folder synced with another library).
-`e2ee` is end-to-end encryption: contents, names and history encrypted on
-the devices, the service holding only what it can't read. `setup` makes the
-account's keys on the first device and prints the recovery code, once (28
-letters and digits in groups of four, XXXX-XXXX-…); `pair` on a device with the keys shows a code,
-`join CODE` on the new one takes it (both show four digits to compare;
---qr: a quietmd://pair link for a phone to scan); `request` on a new device
-asks to be let in and `allow` on one with the keys lets it in, as the app's
-允许 does (the oldest asking, or ID; --wait S waits that long for one);
-`recover` gets the keys back on this device with the code (any case, dashes
-and spaces as you like; an older code's 24 words work too); `recovery-code`
-makes a new recovery code and prints it once (the one before stops working; no
-device keeps one); `remove DEVICE` takes a device off the list (what is
-written from then on it can't read);
-`encrypt FOLDER` encrypts a synced folder's cloud copy with its whole history
-(resumable), after which the service keeps none of it readable. With
-QUIET_E2EE=1, folders turned on from then are encrypted from the start.
+`enter-code` opens a folder an older Quiet encrypted that this device can't,
+with the recovery code exported then (any case, dashes and spaces as you like;
+an older code's 24 words work too), and syncs it now as an ordinary folder.
+Nothing of the code is kept; devices still on an older version update to sync
+it again. Updating Quiet on the other devices does the same without a code.
 `check` says which proxy sync goes through and whether the server this
 computer syncs with (Quiet's, or your own) and Google's sign-in can be
 reached, with a hint when the server can't be. The proxy is HTTPS_PROXY or ALL_PROXY when
@@ -711,13 +760,16 @@ folders. `devices` lists and signs out devices of your server too.
   quiet sync mirror --in Notes --repo me/notes
   quiet sync mirror --in Notes --create quiet-notes
   quiet sync history Notes/周报.xml && quiet sync restore Notes/周报.xml 2"),
-    (&["open"], "quiet open DOC[#REF] [--dry-run] | quiet open --folder FOLDER | quiet open --trash
+    (&["open"], "quiet open DOC[#REF] [--focus] [--dry-run] | quiet open --folder FOLDER | quiet open --trash
 
 Shows the document in Quiet, scrolled to the block REF names and with that
 block selected (REF as `quiet read` takes it: #3~k7f2, #2.1 or a heading's
 text), a folder's page (a top-level folder's name opens its own), or the
 trash (after `quiet rm`, say). `quiet new … --open` opens what it made. Quiet
-is launched if it isn't running. It goes through a quietmd:// link, which only
+is launched if it isn't running. It does not take the keyboard or come in
+front: Quiet shows it where it is (started behind other windows if it wasn't
+running), so whatever the user is typing in stays where it is. --focus brings
+Quiet to the front; use it only when the user asks to switch to Quiet. It goes through a quietmd:// link, which only
 navigates: it prints the link; --dry-run prints it without opening it. The
 link goes to the installed Quiet (a development preview does not take them). With
 --library DIR, that folder must be open in Quiet (`quiet folders add`).
@@ -737,6 +789,16 @@ copy still point where they pointed.
 list (`ls --json` says `pinned`). The file itself is not touched.
 
   quiet pin 工作/周报"),
+    (&["lock", "unlock"], "quiet lock ITEM… | quiet unlock ITEM…
+
+锁定 / 解锁: a locked document is not edited, renamed, moved or put in the trash
+(by Quiet, quiet or an agent) until it is unlocked; writes fail with `locked`.
+A locked folder (FOLDER/, a top-level one too) holds everything in it, what goes
+in later too, and takes nothing new. The lock syncs; its files are marked
+read-only (macOS: locked) for other programs. `ls --json` says `locked`.
+
+  quiet lock 工作/合同
+  quiet unlock 工作/"),
     (&["guide", "skill"], "quiet guide
 quiet guide import [--in FOLDER] [--lang zh|en]
 

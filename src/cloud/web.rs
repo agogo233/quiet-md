@@ -67,8 +67,6 @@ struct Page {
     loading: bool,
     /// A first download under way (`fetching` seen); `loading`: shown with the layer.
     waiting_fetch: bool,
-    /// This browser and the account's encrypted folders (the worker's `Unlock`; None: not known yet).
-    unlock: Option<Unlock>,
     /// 用恢复码找回 sent to the worker and not answered yet; what the last one said, if it failed.
     recovering: bool,
     recover_error: Option<String>,
@@ -353,7 +351,6 @@ fn handle(msg: &JsValue) {
             if let (Some(id), Some(s)) = (get(msg, "id").as_string(), json::<SyncState>(&get(msg, "state"))) { p.states.insert(id, s); p.status_changed = true; }
         }),
         // Let in to the account's encrypted folders, or waiting for 允许 (off, or not known: None).
-        "e2ee" => PAGE.with(|p| { let mut p = p.borrow_mut(); let u = json::<Unlock>(&get(msg, "unlock")); if p.unlock != u { p.unlock = u; p.status_changed = true; } }),
         "recovered" => PAGE.with(|p| { let mut p = p.borrow_mut(); p.recovering = false; p.recover_error = get(msg, "error").as_string().map(|e| super::ui::e2ee::stopped_text(&e)); p.status_changed = true; }),
         "fetched" => PAGE.with(|p| { let mut p = p.borrow_mut(); if let Some(id) = get(msg, "id").as_string() { p.fetching.remove(&id); } p.status_changed = true; }),
         "res" => {
@@ -472,7 +469,7 @@ fn list_folders(opened: &[Opened]) {
 fn save_shell(folders: Vec<String>, user: Option<&User>) {
     // Signing out: localStorage has just been cleared, and the next visit mustn't take the account's name from it.
     if leaving() { return }
-    let shell = serde_json::json!({ "folders": folders, "signin": crate::settings::tr("登录", "Sign in"), "user": user.map(|u| serde_json::json!({ "name": u.name, "email": u.email, "picture": u.picture })) });
+    let shell = serde_json::json!({ "folders": folders, "signin": crate::l10n::tr("登录", "Sign in"), "user": user.map(|u| serde_json::json!({ "name": u.name, "email": u.email, "picture": u.picture })) });
     if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) { let _ = s.set_item("quiet.shell", &shell.to_string()); }
 }
 
@@ -520,8 +517,8 @@ pub fn pump(cx: &mut App) {
         if take_settings_wanted() { let _ = h.update(cx, |ws, _, cx| ws.open_settings(crate::settings::Page::Sync, cx)); }
         if let Some((kind, text)) = linked { let _ = h.update(cx, |ws, _, cx| ws.show_toast_with(crate::design::Toast::new(kind, text), cx)); }
         if take_query(SIGNED_OUT_ELSEWHERE) {
-            let _ = h.update(cx, |ws, _, cx| ws.show_toast_with(crate::design::Toast::new(crate::ui::ToastKind::Info, crate::settings::tr("这个浏览器已在别处退出登录", "This browser was signed out elsewhere"))
-                .description(crate::settings::tr("这里的副本已清除，云端的文件夹都还在。重新登录就能接着用。", "Its copies here are cleared; your folders are still in the cloud. Sign in again to pick up where you left off.")), cx));
+            let _ = h.update(cx, |ws, _, cx| ws.show_toast_with(crate::design::Toast::new(crate::ui::ToastKind::Info, crate::l10n::tr("这个浏览器已在别处退出登录", "This browser was signed out elsewhere"))
+                .description(crate::l10n::tr("这里的副本已清除，云端的文件夹都还在。重新登录就能接着用。", "Its copies here are cleared; your folders are still in the cloud. Sign in again to pick up where you left off.")), cx));
         }
     }
     // The session ended with unsynced files here: sign in again, download them, or clear (src/trash.rs).
@@ -651,7 +648,7 @@ fn rebuild(cx: &mut App) {
         let p = p.borrow();
         // A server of one's own has no account to show (its one user is `Quiet`): the server, by its address.
         let user = p.user.as_ref().map(|u| match &p.server {
-            Some(srv) => User { name: crate::settings::tr("自己的服务器", "Your own server").into(), email: super::ui::own::host(&srv.base), picture: None, ..u.clone() },
+            Some(srv) => User { name: crate::l10n::tr("自己的服务器", "Your own server").into(), email: super::ui::own::host(&srv.base), picture: None, ..u.clone() },
             None => u.clone(),
         });
         let account = match &user { Some(u) => AccountState::SignedIn { email: u.email.clone(), name: u.name.clone(), picture: u.picture.clone() }, None => AccountState::SignedOut };
@@ -663,12 +660,12 @@ fn rebuild(cx: &mut App) {
             let state = if open { p.states.get(key).cloned().unwrap_or(SyncState::Syncing { phase: Phase::Checking, done: 0, total: 0, bytes: None }) } else { SyncState::Off };
             FolderSync { key: key.clone(), name: name.clone(), library: open.then(|| key.clone()), state, conflicts: n }
         }).collect();
-        // An encrypted folder this browser can't open yet has no name to show: the unlock card says why.
-        let elsewhere = p.libraries.iter().filter(|l| !p.opened.iter().any(|o| o.id == l.id) && !(l.encrypted() && l.name.is_empty())).cloned().collect();
+        // An encrypted folder this browser can't open yet has no name to show: its row says so, with 输入恢复码….
+        let elsewhere = p.libraries.iter().filter(|l| !p.opened.iter().any(|o| o.id == l.id)).cloned().collect();
         save_shell(tops.iter().map(|(_, name, _, _)| name.clone()).collect(), user.as_ref());
         let signed_in = p.user.is_some();
         CloudStatus { account, usage: p.usage, folders, elsewhere, devices: if signed_in { p.devices.clone() } else { vec![] }, sign_ins: if signed_in && p.server.is_none() { p.sign_ins.clone() } else { vec![] },
-            deleted: if signed_in { p.deleted.clone() } else { vec![] }, export: if signed_in { p.export.clone() } else { None }, space: if signed_in { p.space.clone() } else { None }, pending: std::mem::take(&mut pending), e2ee: if signed_in { E2ee { recovering: p.recovering, recover_error: p.recover_error.clone(), ..e2ee_status(p.unlock.as_ref(), &p.libraries) } } else { E2ee::default() }, server: p.server.clone(), setup: p.setup.clone(), ..Default::default() }
+            deleted: if signed_in { p.deleted.clone() } else { vec![] }, export: if signed_in { p.export.clone() } else { None }, space: if signed_in { p.space.clone() } else { None }, pending: std::mem::take(&mut pending), e2ee: if signed_in { E2ee { recovering: p.recovering, recover_error: p.recover_error.clone() } } else { E2ee::default() }, server: p.server.clone(), setup: p.setup.clone(), ..Default::default() }
     });
     let files = status.pending.iter().flat_map(|(k, l)| { let root = tops.iter().find(|t| &t.0 == k).map(|t| t.2.clone()); l.iter().filter_map(move |p| root.as_ref().map(|r| r.join(&p.path))) }).collect();
     cx.update_global::<Cloud, _>(|c, _| c.conflicted = files);
@@ -1054,7 +1051,7 @@ thread_local! {
 /// opened here by the worker; signed out, a folder of this browser. The window opens it once listed.
 pub fn new_folder(name: &str) {
     let name: String = name.trim().chars().map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
-    let name = if name.is_empty() || name.starts_with('.') { crate::settings::tr("未命名文件夹", "Untitled folder").to_string() } else { name };
+    let name = if name.is_empty() || name.starts_with('.') { crate::l10n::tr("未命名文件夹", "Untitled folder").to_string() } else { name };
     if PAGE.with(|p| p.borrow().user.is_none()) {
         let taken = |n: &str| Path::new(LOCAL_ROOT).join(n).fs_exists();
         let name = if taken(&name) { (2..).map(|i| format!("{name} {i}")).find(|n| !taken(n)).unwrap_or_default() } else { name };
@@ -1077,7 +1074,7 @@ pub fn new_folder(name: &str) {
     });
 }
 
-fn made_failed() -> String { crate::settings::tr("新建文件夹失败", "Couldn’t create the folder").to_string() }
+fn made_failed() -> String { crate::l10n::tr("新建文件夹失败", "Couldn’t create the folder").to_string() }
 
 /// The folder `new_folder` made opens once the sidebar has it; a failure (of that, or of another action here) is said.
 fn open_made(cx: &mut App) {
@@ -1137,7 +1134,6 @@ fn follow_renames(cx: &mut App) {
 pub fn saved(_: &Path, _: &mut App) {}
 pub fn watched(_: &Path, _: &mut App) -> bool { false }
 pub fn focused(_: &mut App) { post("focus", |_| {}); refresh_account() }
-pub fn check_joins(_: &mut App) {}
 
 pub fn conflicts(key: &str, path: &str) -> Vec<(PathBuf, Conflict)> { conflict::load(&fdl_core::store::local_data_dir(), key, path) }
 
@@ -1220,14 +1216,14 @@ pub fn use_server(_base: Option<&str>, _cx: &mut App) { set_setup(None) }
 /// worker pairs (across origins, nothing through quiet.md), then the page starts over on it, at
 /// Settings › Sync, where its folders come down.
 pub fn connect(text: &str, _cx: &mut App) {
-    use fdl_core::remote::cloud::local::Connection;
+    use fdl_core::app_url::Connection;
     let Some(c) = Connection::parse(text) else {
         // the server's address alone: what's missing and where to get it
-        if let Some(base) = Connection::address_only(text) { return set_setup(Some(Setup::Address { base, cloudflare: false })) }
+        if let Some(base) = fdl_core::remote::cloud::local::address_only(text) { return set_setup(Some(Setup::Address { base, cloudflare: false })) }
         return own_failed(super::ui::own::not_a_link());
     };
     if PAGE.with(|p| p.borrow().user.is_some()) {
-        return own_failed(crate::settings::tr("先退出 Quiet 账号，再连接自己的服务器。", "Sign out of your Quiet account first, then connect to your own server."));
+        return own_failed(crate::l10n::tr("先退出 Quiet 账号，再连接自己的服务器。", "Sign out of your Quiet account first, then connect to your own server."));
     }
     set_setup(Some(Setup::Connecting));
     let host = super::ui::own::host(&c.base);
@@ -1246,13 +1242,13 @@ fn connect_error(e: &str, host: &str) -> String {
     let v: serde_json::Value = serde_json::from_str(e).unwrap_or_default();
     let message = v.get("message").and_then(|m| m.as_str()).unwrap_or(e).to_string();
     match v.get("kind").and_then(|k| k.as_str()) {
-        Some("auth") => crate::settings::tr("密钥或配对码不对：可能已经更换了密钥，或者配对码用过、过期了。在已连接的设备上点「添加设备」拿一个新的。", "The key or code didn’t work: the key may have been replaced, or the code used or expired. Get a new one with Add Device on a connected device.").into(),
+        Some("auth") => crate::l10n::tr("密钥或配对码不对：可能已经更换了密钥，或者配对码用过、过期了。在已连接的设备上点「添加设备」拿一个新的。", "The key or code didn’t work: the key may have been replaced, or the code used or expired. Get a new one with Add Device on a connected device.").into(),
         // A network error, or the server's CORS not letting this page in (the browser says no more).
         Some("offline") => {
             let m = crate::localized_format!("连不上 {}。检查地址是否正确；如果服务器设置了 ALLOWED_ORIGINS，要把 https://app.quiet.md 加进去。", "Can’t reach {}. Check the address; if the server sets ALLOWED_ORIGINS, it needs to include https://app.quiet.md.", host);
-            if host.ends_with(".workers.dev") { format!("{m}{}", crate::settings::tr("workers.dev 的地址在部分地区（比如中国大陆）连接不稳定，可以给服务器绑一个自己的域名。", " workers.dev addresses are unreliable in some regions (such as mainland China); a domain of your own for the server helps.")) } else { m }
+            if host.ends_with(".workers.dev") { format!("{m}{}", crate::l10n::tr("workers.dev 的地址在部分地区（比如中国大陆）连接不稳定，可以给服务器绑一个自己的域名。", " workers.dev addresses are unreliable in some regions (such as mainland China); a domain of your own for the server helps.")) } else { m }
         }
-        Some("signed_in") => crate::settings::tr("先退出 Quiet 账号，再连接自己的服务器。", "Sign out of your Quiet account first, then connect to your own server.").into(),
+        Some("signed_in") => crate::l10n::tr("先退出 Quiet 账号，再连接自己的服务器。", "Sign out of your Quiet account first, then connect to your own server.").into(),
         _ => message,
     }
 }
@@ -1265,7 +1261,7 @@ pub fn pair_device(_cx: &mut App) {
     wasm_bindgen_futures::spawn_local(async {
         match call("POST", "/v1/pair", None).await.and_then(|v| serde_json::from_value::<api::PairCode>(v).map_err(|e| e.to_string())) {
             Ok(p) => set_setup(Some(Setup::Link { app_link: app_link(&p.link), link: p.link, expires: Some(p.expires), key: false })),
-            Err(e) => toast_failed(crate::settings::tr("没能生成配对链接", "Couldn’t make a link"), e),
+            Err(e) => toast_failed(crate::l10n::tr("没能生成配对链接", "Couldn’t make a link"), e),
         }
     });
 }
@@ -1275,13 +1271,13 @@ pub fn rotate_key(_cx: &mut App) {
     wasm_bindgen_futures::spawn_local(async {
         match call("POST", "/v1/selfhost/key", None).await.and_then(|v| serde_json::from_value::<api::NewKey>(v).map_err(|e| e.to_string())) {
             Ok(k) => set_setup(Some(Setup::Link { app_link: app_link(&k.link), link: k.link, expires: None, key: true })),
-            Err(e) => toast_failed(crate::settings::tr("没能更换密钥", "Couldn’t change the key"), e),
+            Err(e) => toast_failed(crate::l10n::tr("没能更换密钥", "Couldn’t change the key"), e),
         }
     });
 }
 
 /// The `quietmd://` link a phone's camera opens Quiet with.
-fn app_link(link: &str) -> String { fdl_core::remote::cloud::local::Connection::parse(link).map(|c| c.app_link()).unwrap_or_else(|| link.to_string()) }
+fn app_link(link: &str) -> String { fdl_core::app_url::Connection::parse(link).map(|c| c.app_link()).unwrap_or_else(|| link.to_string()) }
 
 fn toast_failed(title: &str, e: String) { MAKE_FAILED.with(|f| *f.borrow_mut() = Some((title.to_string(), e))) }
 
@@ -1293,46 +1289,12 @@ pub fn await_token(_recover: Option<String>, _cx: &mut App) {}
 pub fn recover(_token: Option<&str>, _base: &str, _cx: &mut App) {}
 /// A browser holds one server at a time and nothing of one it left: what's needed to connect to it.
 pub fn reconnect(base: &str, _cx: &mut App) { set_setup(Some(Setup::Address { base: base.to_string(), cloudflare: false })) }
-/// What the worker says of this browser and the account's keys (`quiet_web_sync::core::Unlock`).
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-enum Unlock {
-    Off, NeedsApp, Ready, Asking { pairing: String, digits: Option<String> },
-    /// The request stopped (the other device said no, it ran out, the service didn't answer): said
-    /// at once with 再试一次; the worker asks again by itself a little later.
-    Error { #[serde(default)] message: String },
-}
-
-/// 设置 › 同步's end-to-end encryption, from the worker's word (cloud-e2ee.md §9.3): let in, waiting for
-/// 允许 on a device with the keys (its request, for a phone to scan; the digits once it answered),
-/// or waiting for the account's first device. The browser answers the digits by itself: they're
-/// compared, and 允许 tapped, on the device with the keys.
-fn e2ee_status(u: Option<&Unlock>, libraries: &[Library]) -> E2ee {
-    use fdl_core::remote::cloud::status::Pairing;
-    let encrypted = libraries.iter().filter(|l| l.encrypted()).map(|l| l.id.clone()).collect();
-    match u {
-        None | Some(Unlock::Off) => E2ee::default(),
-        Some(Unlock::Ready) => E2ee { on: true, encrypted, ..Default::default() },
-        Some(Unlock::NeedsApp) => E2ee { on: true, waiting: true, needs_app: true, encrypted, ..Default::default() },
-        Some(Unlock::Asking { pairing, digits }) => E2ee { on: true, waiting: true, encrypted, request: Some(pairing.clone()), pairing: Some(Pairing::Asking { digits: digits.clone() }), ..Default::default() },
-        Some(Unlock::Error { message }) => E2ee { on: true, waiting: true, encrypted, pairing: Some(Pairing::Stopped(super::ui::e2ee::stopped_text(message))), ..Default::default() },
-    }
-}
-
-/// The browser asks by itself, and asks again when a request ends: the page looks again now
-/// (再试一次), or lets it in by the recovery code.
+/// 输入恢复码 (cloud-e2ee-removal.md): the worker answers `recovered`.
 pub fn e2ee(act: super::E2eeAct, _cx: &mut App) {
-    let password = matches!(act, super::E2eeAct::RecoverPassword(_));
     match act {
-        super::E2eeAct::Retry => post("keys", |_| {}),
-        // 用恢复码找回 (the fallback, cloud-e2ee.md §9.3): the worker answers `recovered`.
-        super::E2eeAct::Recover(text) | super::E2eeAct::RecoverPassword(text) => {
+        super::E2eeAct::Recover(text) => {
             PAGE.with(|p| { let mut p = p.borrow_mut(); p.recovering = true; p.recover_error = None; p.status_changed = true; });
-            post("recover", |o| { set(o, "text", &text.as_str().into()); set(o, "password", &password.into()); });
+            post("recover", |o| set(o, "text", &text.as_str().into()));
         }
-        _ => {}
     }
 }
-pub fn new_recovery_code(_cx: &mut App) -> Task<Result<String, String>> { Task::ready(Err(String::new())) }
-pub fn failed(_m: String, _cx: &mut App) {}
-pub fn set_recovery_password(_password: Option<String>, _cx: &mut App) -> Task<Result<(), String>> { Task::ready(Err(String::new())) }

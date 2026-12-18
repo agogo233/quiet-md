@@ -13,7 +13,7 @@
 //! time; a failed scenario adds a PNG of the window beside it. Exit code 0
 //! means everything passed.
 
-use crate::app::{View, Workspace};
+use crate::app::Workspace; use crate::shell::View;
 use gpui::*;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -223,7 +223,7 @@ impl Run {
             self.draw();
             if Instant::now() > end {
                 // What the window said went wrong, if it did.
-                let said = self.ws(|w, _, _| match &w.status { crate::app::SaveStatus::Failed(m) => format!(" ({m})"), _ => String::new() }).unwrap_or_default();
+                let said = self.ws(|w, _, _| match &w.status { crate::shell::SaveStatus::Failed(m) => format!(" ({m})"), _ => String::new() }).unwrap_or_default();
                 return Err(format!("timed out after {secs}s waiting for {what}{said}"))
             }
             self.cx.background_executor().timer(Duration::from_millis(20)).await;

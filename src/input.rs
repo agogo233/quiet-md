@@ -14,7 +14,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 actions!(
     field,
-    [Backspace, DeleteToHome, Delete, Left, Right, SelectLeft, SelectRight, WordLeft, WordRight, SelectWordLeft, SelectWordRight, Home, End, SelectAll, Copy, Cut, Paste, Submit, ShiftSubmit, Cancel, Up, Down, Undo, Redo, Tab, ShiftTab]
+    [Backspace, DeleteToHome, Delete, DeleteWordBack, DeleteWordForward, Left, Right, SelectLeft, SelectRight, WordLeft, WordRight, SelectWordLeft, SelectWordRight, Home, End, SelectAll, Copy, Cut, Paste, Submit, ShiftSubmit, SecondarySubmit, Cancel, Up, Down, Undo, Redo, Tab, ShiftTab]
 );
 
 /// `r` inside `s` on character boundaries: an input method's offsets can be stale (#505), and a
@@ -30,6 +30,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("backspace", Backspace, c),
         KeyBinding::new("cmd-backspace", DeleteToHome, c),
         KeyBinding::new("delete", Delete, c),
+        // ⌥⌫ / ⌥⌦ a word, as any macOS field (#802); Ctrl on Windows and Linux (`shortcuts::pc_binding`)
+        KeyBinding::new("alt-backspace", DeleteWordBack, c),
+        KeyBinding::new("alt-delete", DeleteWordForward, c),
         KeyBinding::new("left", Left, c),
         KeyBinding::new("right", Right, c),
         KeyBinding::new("shift-left", SelectLeft, c),
@@ -49,6 +52,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-v", Paste, c),
         KeyBinding::new("enter", Submit, c),
         KeyBinding::new("shift-enter", ShiftSubmit, c),
+        KeyBinding::new("cmd-enter", SecondarySubmit, c),
         KeyBinding::new("escape", Cancel, c),
         KeyBinding::new("up", Up, c),
         KeyBinding::new("down", Down, c),
@@ -68,6 +72,8 @@ pub enum TextFieldEvent {
     Submit,
     /// Shift+Enter (查找: previous match).
     ShiftSubmit,
+    /// ⌘Enter (Ctrl+Enter): 搜索 opens the result in a new tab.
+    SecondarySubmit,
     Cancel,
     Up,
     Down,
@@ -411,6 +417,18 @@ impl TextField {
         self.replace(self.sel.clone(), "", cx);
     }
 
+    /// ⌥⌫ / ⌥⌦: the word before or after the caret (a selection, if any); a password field's
+    /// dots are one word, as macOS's secure fields.
+    fn delete_word(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if self.sel.is_empty() {
+            let to = word_end(&self.text, self.cursor(), forward, self.masked);
+            self.select_to(to, cx);
+        }
+        self.replace(self.sel.clone(), "", cx);
+    }
+    fn delete_word_back(&mut self, _: &DeleteWordBack, _: &mut Window, cx: &mut Context<Self>) { self.delete_word(false, cx) }
+    fn delete_word_forward(&mut self, _: &DeleteWordForward, _: &mut Window, cx: &mut Context<Self>) { self.delete_word(true, cx) }
+
     fn line_rtl(&self) -> bool {
         !self.masked && line_rtl_at(&self.text, self.cursor())
     }
@@ -476,6 +494,11 @@ impl TextField {
             return self.replace(self.sel.clone(), "\n", cx);
         }
         cx.emit(TextFieldEvent::Submit);
+    }
+
+    fn secondary_submit(&mut self, _: &SecondarySubmit, _: &mut Window, cx: &mut Context<Self>) {
+        if self.multiline { return cx.propagate() }
+        cx.emit(TextFieldEvent::SecondarySubmit);
     }
 
     fn shift_submit(&mut self, _: &ShiftSubmit, _: &mut Window, cx: &mut Context<Self>) {
@@ -803,6 +826,8 @@ impl EntityInputHandler for TextField {
 impl Render for TextField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus.is_focused(window);
+        // the `design::Field` it sits in rings while it has the focus
+        crate::design::field::note_input(&self.focus);
         let mut spec = TextSpec::body();
         spec.doc_font = false;
         spec.size = self.size;
@@ -820,7 +845,7 @@ impl Render for TextField {
             text: RichText::plain(if self.masked { "•".repeat(self.text.len()) } else { self.text.clone() }),
             spec,
             align: self.align,
-            placeholder: Some(crate::settings::label(self.placeholder.clone()).into()),
+            placeholder: Some(crate::l10n::label(self.placeholder.clone()).into()),
             placeholder_color: Some(self.placeholder_color),
             placeholder_dx: 0.,
             selection: (focused && !self.sel.is_empty()).then(|| self.shown(self.sel.start)..self.shown(self.sel.end)),
@@ -836,6 +861,7 @@ impl Render for TextField {
             line_select: false,
             highlight: None,
             found: vec![],
+            kept: vec![],
             spelling: vec![],
             comments: vec![],
             eq_counter: 0,
@@ -864,6 +890,8 @@ impl Render for TextField {
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::delete_to_home))
             .on_action(cx.listener(Self::delete))
+            .on_action(cx.listener(Self::delete_word_back))
+            .on_action(cx.listener(Self::delete_word_forward))
             .on_action(cx.listener(Self::left))
             .on_action(cx.listener(Self::right))
             .on_action(cx.listener(Self::select_left))
@@ -880,6 +908,7 @@ impl Render for TextField {
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::shift_submit))
+            .on_action(cx.listener(Self::secondary_submit))
             .on_action(cx.listener(Self::cancel))
             .on_action(cx.listener(Self::up))
             .on_action(cx.listener(Self::down))
@@ -936,6 +965,12 @@ fn line_rtl_at(text: &str, offset: usize) -> bool {
     crate::editor::bidi::rtl_line(text[start..].split('\n').next().unwrap_or(""))
 }
 
+/// Where ⌥⌫ (back) or ⌥⌦ (forward) from `cursor` deletes to.
+fn word_end(text: &str, cursor: usize, forward: bool, masked: bool) -> usize {
+    if masked { return if forward { text.len() } else { 0 } }
+    move_h_offset(text, &(cursor..cursor), cursor, forward, true, true)
+}
+
 fn move_h_offset(text: &str, sel: &Range<usize>, cursor: usize, forward: bool, word: bool, extend: bool) -> usize {
     if !extend && !sel.is_empty() {
         return if forward { sel.end } else { sel.start };
@@ -952,6 +987,18 @@ fn move_h_offset(text: &str, sel: &Range<usize>, cursor: usize, forward: bool, w
 mod tests {
     // (`test` here is GPUI's, through the glob)
     use super::*;
+
+    /// ⌥⌫ in a rename field takes the word before the caret (#802), ⌥⌦ the one after; a password
+    /// field's dots go whole.
+    #[core::prelude::v1::test]
+    fn option_delete_takes_a_word() {
+        let t = "Weekly notes draft";
+        assert_eq!(&t[word_end(t, t.len(), false, false)..], "draft");
+        assert_eq!(&t[..word_end(t, 0, true, false)], "Weekly");
+        assert_eq!(word_end(t, 12, false, true), 0);
+        assert_eq!(word_end(t, 12, true, true), t.len());
+        assert_eq!(word_end("", 0, false, false), 0);
+    }
 
     fn at(text: &str) -> Snapshot { Snapshot { text: text.into(), sel: text.len()..text.len(), reversed: false } }
 

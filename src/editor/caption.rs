@@ -21,7 +21,7 @@ pub fn code_name(caption: Option<&str>, lang: &str) -> String {
     match caption {
         Some(c) => c.to_string(),
         None if !lang.trim().is_empty() && lang != fdl_core::lang::PLAIN => lang.to_string(),
-        None => crate::settings::text(CODE_CAPTION).into(),
+        None => crate::l10n::text(CODE_CAPTION).into(),
     }
 }
 
@@ -36,7 +36,7 @@ pub(super) enum CaptionKind {
 
 /// The placeholder of an empty table caption.
 pub(super) fn table_caption_placeholder() -> &'static str {
-    crate::settings::tr("输入表格标题", "Table caption")
+    crate::l10n::tr("输入表格标题", "Table caption")
 }
 
 /// The text a caption field shows for a block, if the block has one.
@@ -151,6 +151,7 @@ fn caption_label(id: BlockId, text: &str) -> RichTextElement {
         line_select: false,
         highlight: None,
         found: vec![],
+        kept: vec![],
         spelling: vec![],
         comments: vec![],
         eq_counter: 0,

@@ -202,6 +202,7 @@ fn skeleton_off() {
 }
 
 pub fn main() {
+    settings::install();
     gpui_platform::web_init();
     // The web client's page has its skeleton (web/boot.js) and says nothing over it.
     if crate::cloud::web_client() { return cloud_main() }
@@ -209,7 +210,7 @@ pub fn main() {
     // In an agent's panel: the user's own library, from the local server (web_panel.rs).
     if let Some((origin, token)) = crate::web_panel::config() {
         wasm_bindgen_futures::spawn_local(async move {
-            let (library, fonts, _) = futures::join!(crate::web_panel::boot(origin, token), futures::future::join_all(FONTS.iter().map(|f| fetch_font(f))), crate::l10n::load(settings::prefs().lang()));
+            let (library, fonts, _) = futures::join!(crate::web_panel::boot(origin, token), futures::future::join_all(FONTS.iter().map(|f| fetch_font(f))), crate::l10n::load(crate::prefs::prefs().lang()));
             match library {
                 Ok(n) => log::info!("{n} files mirrored"),
                 Err(e) => { status(&e); log::error!("{e}"); return }
@@ -222,7 +223,7 @@ pub fn main() {
     wasm_bindgen_futures::spawn_local(async {
         let root = store::Store::active_dir();
         let url = library_url();
-        let (library, fonts, _) = futures::join!(fetch(&url), futures::future::join_all(FONTS.iter().map(|f| fetch_font(f))), crate::l10n::load(settings::prefs().lang()));
+        let (library, fonts, _) = futures::join!(fetch(&url), futures::future::join_all(FONTS.iter().map(|f| fetch_font(f))), crate::l10n::load(crate::prefs::prefs().lang()));
         match library.and_then(|b| unpack(&b, &root)) {
             Ok(n) => log::info!("{n} files from {url}"),
             Err(e) => { status(&e); log::error!("{e}"); return }
@@ -245,7 +246,7 @@ fn cloud_main() {
         let guides = guides();
         wasm_bindgen_futures::spawn_local({ let guides = guides.clone(); async move { let _ = guides.await; } });
         // The language in use's strings (src/l10n.rs) too: the first frame is in it.
-        let (booted, fonts, _) = futures::join!(crate::cloud::web::boot(), futures::future::join_all(FONTS.iter().map(|f| fetch_font(f))), crate::l10n::load(settings::prefs().lang()));
+        let (booted, fonts, _) = futures::join!(crate::cloud::web::boot(), futures::future::join_all(FONTS.iter().map(|f| fetch_font(f))), crate::l10n::load(crate::prefs::prefs().lang()));
         // boot.js told the worker the saved value before it started; confirm the one prefs now say.
         crate::cloud::web::set_network_allowed(fdl_core::remote::allowed());
         let (empty, signed_in) = match booted {
@@ -258,7 +259,7 @@ fn cloud_main() {
         // opens on something to read and try (signed in, the account's folders are the start).
         if !signed_in && (empty || crate::cloud::web::guides_partial()) {
             if let Err(e) = guides.await { log::warn!("{e}") }
-            if let Err(e) = crate::cloud::web::seed_guides(settings::prefs().lang() == settings::Lang::Zh) { log::warn!("guides: {e}") }
+            if let Err(e) = crate::cloud::web::seed_guides(crate::prefs::prefs().lang() == crate::l10n::Lang::Zh) { log::warn!("guides: {e}") }
         }
         let fonts: Vec<Cow<'static, [u8]>> = fonts.into_iter().flatten().map(Cow::Owned).collect();
         status("");

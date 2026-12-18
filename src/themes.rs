@@ -326,7 +326,7 @@ pub struct Theme {
 }
 
 impl Theme {
-    pub fn name(&self) -> &str { if crate::settings::english() { self.name_en.as_deref().unwrap_or(&self.name) } else { &self.name } }
+    pub fn name(&self) -> &str { if crate::l10n::english() { self.name_en.as_deref().unwrap_or(&self.name) } else { &self.name } }
     /// A built-in theme the user has edited (their copy replaces it).
     pub fn customized(&self) -> bool { self.edited }
 }
@@ -353,7 +353,7 @@ pub fn active() -> &'static Style {
 }
 #[cfg(test)]
 thread_local! { static TEST_STYLE: std::cell::Cell<Option<&'static Style>> = const { std::cell::Cell::new(None) }; }
-/// Tests: draw with `st` on this thread only (its base too, `settings::feishu`), leaving the app's theme alone.
+/// Tests: draw with `st` on this thread only (its base too, `crate::prefs::feishu`), leaving the app's theme alone.
 #[cfg(test)]
 pub fn with_style<R>(st: &'static Style, f: impl FnOnce() -> R) -> R {
     let was = TEST_STYLE.with(|t| t.replace(Some(st)));
@@ -380,6 +380,13 @@ pub fn set_doc_font(family: &str) { crate::fonts::store(&DOC_FONT, family) }
 /// 外观 › 代码字体 (#495): code's family when the reader picked one.
 static CODE_FONT: RwLock<Option<&'static str>> = RwLock::new(None);
 pub fn set_code_font(family: &str) { crate::fonts::store(&CODE_FONT, family) }
+
+/// 外观 › 第二字体: the family a character the document or code font lacks is drawn in, ahead of
+/// the platform's fallbacks (`fallback_font`).
+static FALLBACK_FONT: RwLock<Option<&'static str>> = RwLock::new(None);
+pub fn set_fallback_font(family: &str) { crate::fonts::store(&FALLBACK_FONT, family) }
+/// The 第二字体 picked, if any (and installed).
+pub fn fallback_font() -> Option<&'static str> { *FALLBACK_FONT.read().unwrap() }
 
 /// The family `key` (`page.font`, `title.font`, `h1.font` …) is drawn in: the
 /// reader's choice for the document's text, else the theme's.
@@ -545,7 +552,7 @@ pub fn errors() -> Vec<String> { ERRORS.read().unwrap().clone() }
 /// The themes folder: the top-level folder in front's (W21), else this computer's.
 pub fn dir() -> PathBuf {
     let root = crate::store::Store::active_dir();
-    if root.join(crate::store::INTERNAL).exists() { crate::store::Store::themes_dir_of(&root) } else { crate::store::Store::settings_dir().join("themes") }
+    if root.join(fdl_core::library_paths::INTERNAL).exists() { crate::store::Store::themes_dir_of(&root) } else { crate::store::Store::settings_dir().join("themes") }
 }
 
 // ---- CSS
@@ -752,7 +759,7 @@ fn parse_with_fonts<'a>(css: &str, fonts: &mut dyn FnMut() -> &'a [String]) -> R
     // At-rules are skipped whole; a `@media (prefers-color-scheme: dark)` block is the one people
     // write, and it never applies: the dark look is worked out from the light colours. Say so.
     if css.contains("@media") {
-        warn.push(format!("@media … — {}", crate::settings::tr("深色效果由浅色配色推算，主题不能单独写深色值", "the dark look is worked out from the light colours; a theme can't set its own")));
+        warn.push(format!("@media … — {}", crate::l10n::tr("深色效果由浅色配色推算，主题不能单独写深色值", "the dark look is worked out from the light colours; a theme can't set its own")));
     }
     for (n, v) in &vars {
         let v = subst(v, &vars, 0);
@@ -846,7 +853,7 @@ fn parse_with_fonts<'a>(css: &str, fonts: &mut dyn FnMut() -> &'a [String]) -> R
         // A full copy of the older feishu.css carries these values, which that base never drew.
         if feishu && FEISHU_UNDRAWN.iter().any(|(k, old)| *k == p.key && v.trim().eq_ignore_ascii_case(old)) { continue }
         if matches!(def, Def::Unused) {
-            warn.push(format!("{} {{ {} }} — {}", p.sel, p.prop, crate::settings::tr("飞书基础样式不使用", "unused by the feishu base")));
+            warn.push(format!("{} {{ {} }} — {}", p.sel, p.prop, crate::l10n::tr("飞书基础样式不使用", "unused by the feishu base")));
             continue;
         }
         // A colour property backed by a token sets the token too.
@@ -935,7 +942,7 @@ pub fn select(id: &str) -> String {
     let Some(t) = list.iter().find(|t| t.id == id).or_else(|| list.first()) else { return "craft".into() };
     ACTIVE.store(t.style as *const Style as *mut Style, Ordering::Relaxed);
     GENERATION.fetch_add(1, Ordering::Relaxed);
-    crate::settings::set_base(t.style.feishu);
+    crate::prefs::set_base(t.style.feishu);
     t.id.clone()
 }
 
@@ -969,7 +976,7 @@ pub fn duplicate(id: &str) -> std::io::Result<(String, PathBuf)> {
     fdl_core::vfs::create_dir_all(&d)?;
     let (new_id, p) = (1..).map(|n| { let s = if n == 1 { format!("{id}-copy") } else { format!("{id}-copy-{n}") }; let p = d.join(format!("{s}.css")); (s, p) })
         .find(|(s, p)| !p.fs_exists() && !BUNDLED.iter().any(|(b, _)| b == s)).unwrap();
-    let name = format!("{} {}", t.name, crate::settings::tr("副本", "copy"));
+    let name = format!("{} {}", t.name, crate::l10n::tr("副本", "copy"));
     let mut out = String::with_capacity(src.len());
     for line in src.lines() {
         let l = line.trim_start();

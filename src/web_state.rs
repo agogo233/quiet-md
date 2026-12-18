@@ -4,7 +4,7 @@
 //! keeps, and the window as it was left (the folders open in the sidebar, the page, folder,
 //! settings page or trash in front). Both go to localStorage a moment after they change, and as the page goes; the
 //! settings come back before the app reads them, the window once its folders are listed.
-use crate::app::{View, Workspace};
+use crate::app::Workspace; use crate::shell::View;
 use crate::settings::Page;
 use fdl_core::vfs::{self, PathExt};
 use gpui::App;

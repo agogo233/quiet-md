@@ -30,7 +30,7 @@ static PICKED: std::sync::Mutex<(Vec<Cmd>, Option<std::task::Waker>)> = std::syn
 pub const SUPPORTED: bool = cfg!(any(windows, target_os = "linux"));
 
 /// Closing the last window leaves Quiet running here (the icon is up and the switch on).
-pub fn keeps_running() -> bool { SHOWN.load(Ordering::Acquire) && crate::settings::prefs().close_to_tray }
+pub fn keeps_running() -> bool { SHOWN.load(Ordering::Acquire) && crate::prefs::prefs().close_to_tray }
 
 fn send(cmd: Cmd) {
     let Ok(mut p) = PICKED.lock() else { return };
@@ -59,7 +59,7 @@ pub fn init(cx: &mut App) {
 /// The icon follows 设置 › 通用's switch.
 pub fn sync() {
     if !SUPPORTED || crate::devtools::scripted() { return }
-    let want = crate::settings::prefs().close_to_tray;
+    let want = crate::prefs::prefs().close_to_tray;
     if want && !SHOWN.load(Ordering::Acquire) {
         let up = imp::add();
         crate::logging::write(if up { "tray: icon up" } else { "tray: no system tray; closing the last window quits" });
@@ -73,11 +73,11 @@ fn take_down() {
 
 /// The last window closed and Quiet stays: the first time, a notice says where it went.
 pub fn left_running(cx: &mut App) {
-    let mut p = crate::settings::prefs();
+    let mut p = crate::prefs::prefs();
     if p.tray_hinted { return }
     p.tray_hinted = true;
-    if let Err(e) = crate::settings::save(&p) { crate::logging::write(&format!("tray: {e}")) }
-    use crate::settings::tr;
+    if let Err(e) = crate::prefs::save(&p) { crate::logging::write(&format!("tray: {e}")) }
+    use crate::l10n::tr;
     notify(tr("Quiet 仍在后台运行", "Quiet is still running"), tr("可在系统托盘中找到。", "You can find it in the system tray."), cx);
 }
 
@@ -91,14 +91,14 @@ pub fn notify(title: &str, body: &str, cx: &mut App) {
 
 fn handle(cmd: Cmd, cx: &mut App) {
     match cmd {
-        Cmd::Open => crate::local_files::show_app(cx),
+        Cmd::Open => crate::app::local_files::show_app(cx),
         Cmd::NewDoc => {
-            crate::local_files::show_app(cx);
+            crate::app::local_files::show_app(cx);
             // Once the window has listed its folders: a document needs one to go in.
             cx.spawn(async |cx| {
                 for _ in 0..200 {
                     let done = cx.update(|cx| {
-                        let Some(w) = crate::local_files::front_window(cx) else { return true };
+                        let Some(w) = crate::app::local_files::front_window(cx) else { return true };
                         w.update(cx, |ws, window, cx| { if ws.starting() { return false } ws.new_doc(window, cx); true }).unwrap_or(true)
                     });
                     if done { return }
@@ -112,7 +112,7 @@ fn handle(cmd: Cmd, cx: &mut App) {
 
 /// The menu's items, in order: (command, label).
 fn items() -> Vec<(Cmd, &'static str)> {
-    use crate::settings::tr;
+    use crate::l10n::tr;
     let mut v = vec![(Cmd::Open, tr("打开 Quiet", "Open Quiet")), (Cmd::NewDoc, tr("新建文档", "New Document"))];
     v.push((Cmd::Quit, tr("退出 Quiet", "Quit Quiet")));
     v

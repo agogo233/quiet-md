@@ -29,7 +29,7 @@ pub fn account_picture() -> Option<String> { account().and_then(|a| a.1) }
 
 /// The name set here, or the account's: a name someone chose (the system account's is a fallback).
 pub fn chosen_name() -> Option<String> {
-    let own = crate::settings::prefs().profile_name.trim().to_string();
+    let own = crate::prefs::prefs().profile_name.trim().to_string();
     if own.is_empty() { account_name() } else { Some(own) }
 }
 
@@ -38,7 +38,7 @@ pub fn name() -> String { chosen_name().unwrap_or_else(fdl_core::comments::syste
 
 /// Where the picture set here is, if there is one.
 pub fn own_picture() -> Option<String> {
-    let f = crate::settings::prefs().profile_avatar;
+    let f = crate::prefs::prefs().profile_avatar;
     if f.is_empty() { return None }
     let p = dir().join(f);
     p.is_file().then(|| p.to_string_lossy().into_owned())

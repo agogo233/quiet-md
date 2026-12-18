@@ -1,7 +1,7 @@
 //! Assertions for tools/harness/board_reload.py: a 画板 written by another
 //! program (an agent) while it is open, half written, and changed on both sides.
 use super::*;
-use crate::app::{SaveStatus, Workspace};
+use crate::app::Workspace; use crate::shell::SaveStatus;
 use crate::board::BoardView;
 use crate::whiteboard::Board;
 

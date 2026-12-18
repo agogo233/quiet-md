@@ -36,7 +36,7 @@ impl CloudHistory {
             for e in rd.flatten() {
                 let Ok(t) = e.file_type() else { continue };
                 let n = e.file_name();
-                if t.is_dir() { if n != ".git" { walk(&e.path(), out) } } else if t.is_file() && let Ok(b) = std::fs::read(e.path()) { out.insert(crate::sync_base::blob_sha(&b), e.path()); }
+                if t.is_dir() { if n != ".git" { walk(&e.path(), out) } } else if t.is_file() && let Ok(b) = std::fs::read(e.path()) { out.insert(crate::hash::blob_sha(&b), e.path()); }
             }
         }
         walk(root, &mut out);
@@ -87,7 +87,7 @@ impl Source for CloudHistory {
             let mut idx = self.on_disk.lock().unwrap();
             let idx = idx.get_or_insert_with(|| self.disk_index());
             for s in shas {
-                match idx.get(s).and_then(|p| std::fs::read(p).ok()).filter(|b| crate::sync_base::blob_sha(b) == *s) { Some(b) => { out.insert(s.clone(), b); } None => rest.push(s.clone()) }
+                match idx.get(s).and_then(|p| std::fs::read(p).ok()).filter(|b| crate::hash::blob_sha(b) == *s) { Some(b) => { out.insert(s.clone(), b); } None => rest.push(s.clone()) }
             }
         }
         if rest.is_empty() { return Ok(out) }
