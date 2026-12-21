@@ -180,6 +180,7 @@ pub fn documents() -> Option<std::path::PathBuf> { DOCUMENTS.lock().unwrap_or_el
 static SHOW_FILE: std::sync::OnceLock<fn(&std::path::Path, Option<&str>)> = std::sync::OnceLock::new();
 #[cfg(target_family = "wasm")]
 pub fn set_show_file(show: fn(&std::path::Path, Option<&str>)) { let _ = SHOW_FILE.set(show); }
+#[cfg(target_family = "wasm")]
 pub fn show_file(path: &std::path::Path, save: Option<&str>) { if let Some(show) = SHOW_FILE.get() { show(path, save) } }
 
 /// Quitting to restart into another version (`update`): what is left of a sync is not waited for, as

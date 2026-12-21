@@ -7,6 +7,7 @@ use crate::l10n::tr;
 use crate::prefs::{Preferences, load, prefs};
 use crate::{app::Workspace, shell::View, theme::{self, Theme}, themes, ui};
 use crate::design::Button;
+use crate::ui::{TitleBarExt, TipExt};
 use crate::sidebar as sb;
 use gpui::{prelude::FluentBuilder, *};
 use crate::prefs::apply;

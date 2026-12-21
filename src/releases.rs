@@ -12,7 +12,7 @@ use gpui::*;
 
 use crate::design::color;
 use crate::l10n::tr;
-use crate::design::{Badge, Button, ButtonSize, Card, Separator};
+use crate::design::{Badge, Button, ButtonSize, Card, Pointer, Separator};
 use crate::theme;
 use gpui::prelude::FluentBuilder;
 
@@ -164,7 +164,7 @@ pub(crate) fn rich(s: &str) -> StyledText {
 
 /// 设置 › 更新日志: the notes of every version, newest first.
 /// `library`: the library's format; `scroll`: the settings page's.
-pub(crate) fn page(library: u32, scroll: &ScrollHandle, cx: &mut App) -> AnyElement {
+pub(crate) fn page(scroll: &ScrollHandle, cx: &mut App) -> AnyElement {
     let releases = all();
     let size = theme::ui_font();
     let mut card = Card::new("changelog").w_full().overflow_hidden();

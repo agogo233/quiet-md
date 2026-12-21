@@ -2,6 +2,7 @@
 //! (see `sidebar.rs`) and the editor on the right, with the
 //! 64px top bar (breadcrumb title + save status) above the page.
 
+use crate::design::Pointer;
 use crate::docinfo::DocInfo;
 use crate::docmenu::DocSub;
 use crate::editor::view::{Editor, EditorEvent};
@@ -9,7 +10,7 @@ use crate::input::{TextField, TextFieldEvent};
 use crate::l10n::display_title;
 use crate::shared_store::SharedStore;
 use crate::theme::{self, Theme, craft};
-use crate::ui::{ToastKind, icon, ui_text};
+use crate::ui::{TipExt, TipSide, TitleBarExt, ToastKind, icon, ui_text};
 use gpui::{prelude::FluentBuilder, *};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -56,7 +57,7 @@ pub(crate) mod zoom;
 pub(crate) mod phone;
 pub(crate) mod autosave;
 // The window's shared words and sizes live at the bottom, in `shell` and `design`.
-use crate::shell::{View, SaveStatus, RowMenu, DropImport, NewDoc, OpenFile, OpenFolder, ImportDoc, ImportFolder, ImportFromApps, ToggleSidebar, RevealInSidebar, FocusSearch, FindInDoc, ReplaceInDoc, OpenSettings, OpenAbout, CloseWindow, Quit, HideApp, HideOthers, ShowAll, Minimize, Zoom, ToggleFullScreen, ToggleDarkMode, ConfirmOk, ConfirmCancel};
+use crate::shell::{Ask, View, SaveStatus, RowMenu, DropImport, NewDoc, OpenFile, OpenFolder, ImportDoc, ImportFolder, ImportFromApps, ToggleSidebar, RevealInSidebar, FocusSearch, FindInDoc, ReplaceInDoc, OpenSettings, OpenAbout, CloseWindow, Quit, HideApp, HideOthers, ShowAll, Minimize, Zoom, ToggleFullScreen, ToggleDarkMode, ConfirmOk, ConfirmCancel};
 use crate::design::{HEADER_H, DOC_MIN_W};
 use crate::design::{HEADER_ACTIONS_H, HEADER_INSET_L, HEADER_ACTIONS_GAP};
 
