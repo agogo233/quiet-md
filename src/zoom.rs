@@ -5,7 +5,7 @@
 //! viewer bind the same keys in their own contexts and keep them.
 use gpui::*;
 
-actions!(workspace, [ZoomInText, ZoomOutText, ResetTextZoom]);
+use crate::shell::{ResetTextZoom, ZoomInText, ZoomOutText};
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([

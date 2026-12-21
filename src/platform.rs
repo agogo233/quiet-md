@@ -25,6 +25,12 @@ pub enum Haptic {
 }
 
 /// A tap of the Taptic Engine (Android: the vibrator's haptic feedback); nothing on the desktop.
+/// `p` as the system writes it: backslashes on Windows.
+pub fn shown_path(p: &std::path::Path) -> String {
+    let s = p.to_string_lossy();
+    if cfg!(windows) { s.replace('/', "\\") } else { s.into_owned() }
+}
+
 pub fn haptic(kind: Haptic) {
     #[cfg(target_os = "ios")]
     gpui_platform_ios::ios::haptic(match kind {
@@ -157,3 +163,27 @@ pub fn handle_of(window: &gpui::Window) -> usize {
         _ => 0,
     }
 }
+
+/// Android: where the top-level folders live (the app's own `Documents`, or the shared one), as
+/// `android` finds it at launch.
+#[cfg(target_os = "android")]
+static DOCUMENTS: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+#[cfg(target_os = "android")]
+pub fn set_documents(docs: std::path::PathBuf) { *DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner()) = Some(docs); }
+#[cfg(target_os = "android")]
+pub fn documents() -> Option<std::path::PathBuf> { DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+
+/// The browser: an attachment handed to it to show in a tab of its own or to save. The web
+/// client says how at its start (`web::show_file`: a file not yet here is fetched, the
+/// account's through the sync worker).
+#[cfg(target_family = "wasm")]
+static SHOW_FILE: std::sync::OnceLock<fn(&std::path::Path, Option<&str>)> = std::sync::OnceLock::new();
+#[cfg(target_family = "wasm")]
+pub fn set_show_file(show: fn(&std::path::Path, Option<&str>)) { let _ = SHOW_FILE.set(show); }
+pub fn show_file(path: &std::path::Path, save: Option<&str>) { if let Some(show) = SHOW_FILE.get() { show(path, save) } }
+
+/// Quitting to restart into another version (`update`): what is left of a sync is not waited for, as
+/// the new version takes it up at once (`cloud::runtime::Runtime::quit`).
+pub static RESTARTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(not(target_family = "wasm"))]
+pub fn restarting() -> bool { RESTARTING.load(std::sync::atomic::Ordering::Relaxed) }

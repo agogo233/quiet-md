@@ -9,7 +9,7 @@ use super::render::{Env, Item, R, TOP, flattens, margins, visible_with_gaps};
 use super::view::Editor;
 use crate::model::*;
 use crate::feishu_theme::{self as theme, Theme};
-use crate::sidebar_drag::{Fade, QUICK, Spring};
+use crate::design::motion::{Fade, QUICK, Spring};
 use gpui::{prelude::FluentBuilder, *};
 use rustc_hash::FxHashMap;
 use std::cell::{Cell, RefCell};
@@ -338,6 +338,7 @@ impl Editor {
 
     /// A press on a block handle: the drag starts once the pointer moves.
     pub(super) fn press_handle(&mut self, id: BlockId, at: Point<Pixels>) {
+        self.core.extra.clear();
         if matches!(self.core.kind_of(id), None | Some(BlockKind::Grid | BlockKind::Column { .. })) {
             return;
         }
@@ -684,7 +685,7 @@ impl Editor {
                         .bottom_0()
                         .left(px(-PAD))
                         .right(px(-PAD))
-                        .rounded(px(crate::sidebar::ROW_R))
+                        .rounded(px(crate::design::radius::ROW))
                         .bg(crate::theme::Theme::sidebar_drop_slot().opacity(a.unit()))
                         .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).size_full()),
                 ),
@@ -711,7 +712,7 @@ impl Editor {
         let anchor = started.and_then(|d| d.drop.as_ref().map(|x| x.target).or(d.ids.first().copied()))
             .and_then(|id| Some((id, self.block_bounds.borrow().get(&id)?.top())));
         let fx = self.drag_fx.get_mut();
-        let now = Instant::now();
+        let now = crate::design::motion::now();
         fx.dt = fx.last.replace(now).map_or(1. / 120., |l| now.duration_since(l).as_secs_f32().min(0.032));
         fx.frame += 1;
         let frame = fx.frame;
@@ -987,13 +988,13 @@ impl Editor {
             let [x, y, w, h] = s.p;
             layer = layer.child(
                 rect(Bounds { origin: point(px(x), px(y)), size: size(px(w), px(h)) })
-                    .rounded(px(crate::sidebar::ROW_R))
+                    .rounded(px(crate::design::radius::ROW))
                     .bg(crate::theme::Theme::sidebar_drop_slot().opacity(a.unit())),
             );
         }
         // The card keeps the pointer where it grabbed the handle.
         let card = d.at - d.grab - o;
-        Some(deferred(layer.child(self.drag_ghost(d, cx)?.left(card.x).top(card.y)).children(line)).with_priority(4).into_any_element())
+        Some(deferred(layer.child(self.drag_ghost(d, cx)?.left(card.x).top(card.y)).children(line)).with_priority(crate::design::layer::LIFT).into_any_element())
     }
 
     /// How far the top and the bottom of block `id` (with any rows under it)
@@ -1019,7 +1020,7 @@ impl Editor {
         }
         let r = R {
             ed: self,
-            units: Rc::new(vec![]),
+            units: Rc::new(std::cell::OnceCell::from(vec![])),
             eqnos: self.frame.eqnos.clone(),
             focused: false,
             selected: Rc::new(HashSet::new()),
@@ -1047,7 +1048,7 @@ impl Editor {
             .absolute()
             .size_full()
             .overflow_hidden()
-            .rounded(px(crate::sidebar::ROW_R))
+            .rounded(px(crate::design::radius::ROW))
             .bg(crate::theme::raised(Theme::bg_body()))
             .shadow(crate::design::shadow::toast())
             .child(col);

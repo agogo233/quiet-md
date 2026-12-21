@@ -42,9 +42,9 @@ pub(super) fn step(phase: &str, ws: &mut Workspace, window: &mut Window, cx: &mu
         "mirror" => {
             let id = ws.current.clone().unwrap();
             cx.defer(move |cx| {
-                let open = cx.open_window(crate::devtools::parked(WindowOptions { focus: false, ..Default::default() }, cx), |window, cx| {
+                let open = crate::app::open_workspace(crate::devtools::parked(WindowOptions { focus: false, ..Default::default() }, cx), |window, cx| {
                     cx.new(|cx| Workspace::new_document_window(Some(id), None, window, cx))
-                });
+                }, cx);
                 cx.spawn(async move |_| { open.await.unwrap(); }).detach();
             });
         }
@@ -55,7 +55,7 @@ pub(super) fn step(phase: &str, ws: &mut Workspace, window: &mut Window, cx: &mu
             std::fs::write(path, text.replace("MARK", "DISK")).unwrap();
             // Edit before yielding back to either window's file watcher.
             ws.editor.as_ref().unwrap().update(cx, |e, cx| {
-                e.core.checkpoint(crate::editor::core::EditKind::Other);
+                e.core.checkpoint(fdl_core::editor::core::EditKind::Other);
                 e.core.insert_text("LOCAL");
                 e.changed(window, cx);
             });

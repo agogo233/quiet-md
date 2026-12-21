@@ -15,6 +15,7 @@ Maintain the code, bundled guides, documentation and assets in this repository. 
 
 - **Do not run rustfmt.** Match the deliberately compact style and comment density of the surrounding code.
 - **The document engine lives in `crates/core` (`fdl_core`) and is independent of GPUI.** Keep the model, format, editing engine, library, import and Markdown export there. Core modules may reference only other core modules within the workspace. UI code belongs in the root crate. See docs/ARCHITECTURE.md.
+- **Features don't reach into the window.** `Workspace` (`app.rs`, its parts in `src/app/`) is the shell's: new code outside the shell never writes `impl Workspace` or names `app::Workspace`. A feature sends the shell a command or an event, or takes a hook the shell sets at the start; `tools/dsm/dsm.py --check` counts any that do (`workspace_outside_shell`). See docs/ARCHITECTURE.md, Layering.
 - **Change document structure through `editor::Core`.** Call `checkpoint`, invoke the Core method, then call `Editor::changed()`. Add each new structural operation to the random choices in `step` in `fuzz_tests.rs`.
 - Only blocks for which `BlockKind::nests()` is true and containers (quotes, callouts, column groups and columns) can have children. Code blocks contain neither styles nor inline objects.
 - **Keep DocxXML output stable.** After reader or writer changes, `crates/core/tests/fixtures/all-blocks.xml` must still round-trip byte for byte. Add the canonical representation of each new block type to this fixture.
@@ -22,6 +23,7 @@ Maintain the code, bundled guides, documentation and assets in this repository. 
 - Quiet's design system is `crate::design` (`src/design/`): shadcn/ui with Nova's colours and Vega's geometry, popovers and cards edged the affectUI way (one 0.5pt ring and a soft drop: `shadow::popover` / `shadow::frame`, not a border plus a shadow), settled 2026-11-22 in docs/design/DESIGN_SYSTEM.md. Corners hang off one base radius, `design::R`; to round the look, move a component up a step (`R - 2.` → `R + 2.`), not `R`. New and migrated UI uses its components (`Button`, `Popover`, `MenuItem`, `Field`, `Switch`, `Dialog`… — docs/design/COMPONENTS.md) and tokens (`design::{color, chip, geo, shadow}`), not `Theme` / `craft` or `ui::popover` / `ui::menu_row`; express states with `selected`, `disabled`, `destructive` rather than restyling hover. A missing value comes from shadcn (Nova for colour, Vega for size), not invented; add new components to the 组件库 panel (`src/gallery/`, opened alone with `scripts/components.sh`) with at least one live instance, and check them there, light and dark. The whole app is moved over except the board's Excalidraw chrome and a few one-off pieces (COMPONENTS.md lists them); `theme.rs` stays for the document, the sidebar and list rows.
 - Look for new icons in Nucleo UI Outline 18 first, to match the existing set. If none fits, draw one and mark it as project artwork in a comment at the top of the SVG. Update the list and counts in THIRD_PARTY.md when adding or removing icons. The Nucleo license allows up to 100 icons in an open-source project.
 - The vendored Zed tree is a pinned upstream snapshot plus patches. After editing it, run the `save` command in `tools/vendor-sync` to record the patch and update vendor/PATCHES.md. Patches keep their numbers; a new one takes `--number` from your line's range (see vendor/PATCHES.md). A failed `check` indicates unrecorded changes.
+- Performance work starts from docs/performance/goals.md: the ten metrics, their targets and status, how each is measured, and the loop to follow (log each round in docs/performance/log.md). The nightly gate is docs/performance/gate.md.
 - Increment `library_paths::FORMAT` if older versions would misread a library layout change. Add `#[serde(default)]` to all new Meta fields.
 
 ## Before committing
@@ -40,7 +42,7 @@ For refactors that only move code, compare before-and-after screenshots with `to
 
 To check every commit automatically, run `git config core.hooksPath scripts/hooks`.
 
-Update all three Cargo.toml version numbers together when releasing (root, crates/core, crates/cli). Create commits only when the user explicitly requests one.
+Create commits only when the user explicitly requests one.
 
 ## CI
 
@@ -48,6 +50,10 @@ Update all three Cargo.toml version numbers together when releasing (root, crate
 - The full jobs (macOS tests, packages and self-test; Windows installer; Linux build and checks) run every night at 07:00 UTC, skipped when main has not moved. Pull requests still run them in full.
 - Before a release, or whenever you need it, run the full jobs by hand: `gh workflow run ci.yml --ref main` (workflow_dispatch).
 - An agent loop on the maintainer's side follows up the nightly result and prepares fixes on `fix/nightly-<date>` branches.
+
+## Releasing
+
+The whole release process, from picking the commit to publishing and the AUR, is in docs/RELEASE.md; follow it step by step. Releases are cut from a `release/<version>` branch, never by pushing a version bump to main. Prepare a release only when the maintainer asks, and stop at the draft GitHub release unless told to publish.
 
 ## Protect user data
 

@@ -3,9 +3,9 @@
 //! with the document (undo, other edits) while it isn't being typed in.
 
 use super::core::{self, Pos};
-use super::math;
+use crate::rich_text::math;
 use super::table::{CellSel, CellSelKind};
-use super::text::{RichTextElement, TextSpec};
+use crate::rich_text::text::{RichTextElement, TextSpec};
 use super::view::{Editor, EditorEvent};
 use crate::input::{TextField, TextFieldEvent};
 use crate::model::{Align, Block, BlockId, BlockKind, InlineKind, Marks, RichText};
@@ -146,6 +146,8 @@ fn caption_label(id: BlockId, text: &str) -> RichTextElement {
         caret_row_end: false,
         marked: None,
         cache: Default::default(),
+        secondary: Vec::new(),
+        secondary_ends: Vec::new(),
         show_caret: false,
         block_caret: false,
         line_select: false,
@@ -387,8 +389,8 @@ mod tests {
         assert_eq!(rich.text, "图 1 \u{fffc} 示意");
         assert!(rich.runs.iter().map(|r| r.len).sum::<usize>() == rich.text.len());
         // KaTeX 拒绝的公式保留源码显示，不进入公式排版。
-        assert!(!super::math::valid("x^"));
-        assert!(super::math::valid("x^2"));
+        assert!(!crate::rich_text::math::valid("x^"));
+        assert!(crate::rich_text::math::valid("x^2"));
     }
 
     #[test]

@@ -2,15 +2,24 @@
 //! each page a column of grouped rows. Only what a
 //! user really needs to change lives here.
 
-use crate::{theme::{self, Theme}, themes, ui};
-use crate::design::{Button, ButtonSize, Card, Field, FieldSize, Segmented, Separator, Switch};
+use crate::{theme, themes, ui};
+use crate::design::{Button, ButtonSize, Field, FieldSize};
 use crate::design::Pointer;
-use crate::input::TextField;
 use gpui::{prelude::FluentBuilder, *};
 use std::sync::{Arc, LazyLock};
 
 use crate::l10n::{Lang, lang, tr};
 use crate::prefs::{Preferences, prefs};
+
+pub(crate) mod view;
+mod shortcuts;
+mod profile;
+mod spelling;
+mod sync;
+mod agent;
+mod own_server;
+#[cfg(not(any(target_family = "wasm", target_os = "ios", target_os = "android")))]
+mod mirror;
 
 /// What a change of preferences does in the window, after `prefs::apply` set the switches: the
 /// names sorted again, the web's strings fetched, the phone's shortcuts, the document theme and fonts.
@@ -33,6 +42,7 @@ fn effects(p: &crate::prefs::Preferences, resorted: bool) {
     themes::set_code_font(&p.code_family);
     themes::set_fallback_font(&p.fallback_family);
     theme::set_ui_family(&p.ui_family);
+    theme::set_window_prefs(p.opaque_window, &p.ui_font);
 }
 
 /// Before anything reads the preferences (`main`, `web::main`, the tests): what a change of them does in the window.
@@ -153,87 +163,6 @@ impl Page {
 /// sits by 关于, which says where updates stand.
 pub(crate) const NAV: [Option<Page>; 10] = [Some(Page::General), Some(Page::Appearance), Some(Page::Editing), Some(Page::Agents), Some(Page::Shortcuts), Some(Page::Sync), Some(Page::Privacy), None, Some(Page::Changelog), Some(Page::About)];
 
-// ---- controls (switch on the accent, 30pt buttons, grouped rows)
-
-pub(crate) const COLUMN_W: f32 = 640.;
-
-/// A titled group: the caption above, then the rows in one card, split by
-/// `Separator`s.
-pub(crate) fn group(id: impl Into<ElementId>, title: Option<&'static str>, rows: Vec<AnyElement>) -> Div {
-    let n = rows.len();
-    let mut card = Card::new(id).w_full().overflow_hidden();
-    for (i, r) in rows.into_iter().enumerate() {
-        card = card.child(div().w_full().flex().flex_col().child(r));
-        if i + 1 < n { card = card.child(Separator::new()); }
-    }
-    // the caption hangs over its own card (`label_gap`), sections stand `section_gap` apart
-    div().w_full().flex().flex_col().gap(px(crate::design::geo().label_gap)).children(title.map(caption)).child(card)
-}
-
-/// A pressable row of a `group` card rounds its outer corners as the card does, so its hover
-/// fill stays inside the card (a clip here is square: the card's own corners don't trim it).
-pub(crate) fn card_edges<E: Styled>(e: E, first: bool, last: bool) -> E {
-    let r = px(crate::design::geo().card_r);
-    let e = if first { e.rounded_t(r) } else { e };
-    if last { e.rounded_b(r) } else { e }
-}
-
-pub(crate) fn caption(t: &'static str) -> Div {
-    div().px(px(4.)).text_size(px(theme::ui_font())).line_height(px(theme::ui_font() + 5.)).font_weight(FontWeight::SEMIBOLD).text_color(Theme::sidebar_section()).child(t)
-}
-
-thread_local! {
-    /// The settings page being drawn is a phone's (`render_settings`): a field's or a choice's row stacks.
-    pub(crate) static NARROW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// A setting's control, as `row` lays it out on a phone: a field, a dropdown or a segmented choice
-/// goes under the words, the card's width; a switch or a button stays at the right.
-pub(crate) trait RowControl: IntoElement + Sized {
-    fn stacks(&self) -> bool { false }
-    fn fill(self) -> AnyElement { self.into_any_element() }
-}
-impl RowControl for Field {
-    fn stacks(&self) -> bool { true }
-    fn fill(self) -> AnyElement { self.w_full().max_w_full().into_any_element() }
-}
-impl RowControl for Segmented { fn stacks(&self) -> bool { true } }
-impl RowControl for crate::design::focus::Focusable {}
-impl RowControl for crate::design::Button {}
-impl RowControl for Div {}
-impl RowControl for Stateful<Div> {}
-impl RowControl for AnyElement {}
-
-/// A control of a few parts holding a field (a field and its 添加): stacks as a field does, `0` laid
-/// out to the card's width (`narrow`).
-#[derive(IntoElement)]
-pub(crate) struct Wide(pub Div);
-impl RenderOnce for Wide { fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement { self.0 } }
-impl RowControl for Wide {
-    fn stacks(&self) -> bool { true }
-    fn fill(self) -> AnyElement { self.0.w_full().into_any_element() }
-}
-
-/// The settings page being drawn is a phone's: what stacks goes under the words.
-pub(crate) fn narrow() -> bool { NARROW.get() }
-
-/// One setting: `design::Item`, its control on the right; on a phone a field's, a dropdown's or a
-/// segmented choice's under the words instead, the card's width, so the words keep the width to read
-/// in (in 0.2.5 a 200pt field beside them left four characters to a line).
-pub(crate) fn row(title: impl Into<SharedString>, desc: Option<SharedString>, control: impl RowControl) -> Div {
-    let stack = NARROW.get() && control.stacks();
-    let control = if stack { control.fill() } else { control.into_any_element() };
-    div().w_full().child(crate::design::Item::new(title).description(desc).stacked(stack).child(control))
-}
-
-pub(crate) fn desc(s: &'static str) -> Option<SharedString> { Some(s.into()) }
-
-/// A `Switch` that takes the click (the switch itself only draws).
-pub(crate) fn switch(id: impl Into<ElementId>, on: bool) -> crate::design::focus::Focusable {
-    let id = id.into();
-    crate::design::focus::focusable(div().id(id.clone()).flex_none().flex().items_center().cursor_control().child(Switch::new(id, on)), 10.)
-}
-
 /// 外观 › 主题 CSS (duplicate, edit, restore a theme's stylesheet): hidden in
 /// this release while editing themes by hand settles.
 pub(crate) const THEME_CSS: bool = false;
@@ -263,7 +192,7 @@ impl FontTarget {
 /// system's families (`crate::fonts`, read once per run); ↑ / ↓ walk the
 /// list, ↩ picks.
 pub struct FontMenu {
-    pub field: Entity<TextField>,
+    pub field: Entity<crate::design::Input>,
     pub(crate) target: FontTarget,
     /// The row the arrow keys or the pointer are on (a font can be listed
     /// twice: in 收藏 and in its section). Reset when the rows change.
@@ -644,6 +573,54 @@ pub(crate) fn about_icon() -> ImageSource {
         Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
     });
     match &*ICON { Some(icon) => icon.clone().into(), None => PATH.into() }
+}
+
+/// A phone's picker, as iOS presents one: a sheet up from the bottom edge
+/// over a scrim, its title centred and 完成 at the right; tapping the scrim
+/// or 完成 closes it. `tall` sheets reach near the top (a long, searched
+/// list), the rest are as tall as their rows.
+pub(crate) fn phone_sheet<V: 'static>(id: &'static str, title: SharedString, tall: bool, body: AnyElement, close: impl Fn(&mut V, &mut Window, &mut Context<V>) + Clone + 'static, window: &Window, cx: &mut Context<V>) -> AnyElement {
+    let vp = window.viewport_size();
+    let insets = window.insets();
+    let (top, bottom, ime) = (f32::from(insets.safe_area.top), f32::from(insets.safe_area.bottom), f32::from(insets.ime.bottom));
+    let (vw, vh) = (f32::from(vp.width), f32::from(vp.height));
+    let r = crate::design::R + 6.;
+    let done = close.clone();
+    // As iOS keeps a sheet: a tall one rests at half the screen or all of it, its grabber
+    // drags it between the two, and pulled down a sheet goes away (`phone.rs`).
+    let f = crate::phone::sheet_frame(id, ime > 0., window);
+    let half = if tall { ((vh - top - 12.) * 0.42).round() } else { 0. };
+    let rest = if tall && !f.full { half } else { 0. };
+    let height = vh - top - 12. - rest;
+    if f.gone { let gone = close.clone(); cx.defer_in(window, move |w, window, cx| gone(w, window, cx)); }
+    let grab = { let ws = cx.entity(); canvas(|b, window, _| window.insert_hitbox(b, HitboxBehavior::Normal), move |_, hitbox, window, _| {
+        window.on_mouse_event(move |ev: &ScrollEvent, phase, window, cx| {
+            if phase != DispatchPhase::Capture || (ev.touch_phase == TouchPhase::Started && !hitbox.is_hovered(window)) { return }
+            if crate::phone::sheet_pan(id, ev, tall, half, height) { cx.stop_propagation(); ws.update(cx, |_, cx| cx.notify()); }
+        });
+    }).absolute().inset_0() };
+    // To the window's bottom edge, behind the keyboard too: its round top
+    // corners show the sheet, not the scrim.
+    let panel = div().id(SharedString::from(format!("{id}-sheet"))).absolute().left_0().right_0().bottom(px(-f.pull.max(0.)))
+        .when(tall, |d| d.top(px(top + 12. + rest + f.pull))).max_h(px(vh - top - 12.))
+        .pb(px(if ime > 0. { ime } else { bottom })).flex().flex_col()
+        .bg(crate::design::color::popover()).rounded_t(px(r)).shadow(crate::design::shadow::dialog()).occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(div().flex_none().h(px(56.)).relative().flex().items_center().justify_center()
+            .child(grab)
+            .child(div().absolute().top(px(6.)).left(px(vw / 2. - 18.)).w(px(36.)).h(px(5.)).rounded_full().bg(crate::design::color::border()))
+            .child(div().max_w(px(vw - 160.)).truncate().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(crate::design::color::foreground()).child(title))
+            .child(div().absolute().right(px(8.)).top_0().h_full().flex().items_center()
+                .child(Button::ghost(SharedString::from(format!("{id}-done"))).label(tr("完成", "Done"))
+                    .on_click(cx.listener(move |w, _, window, cx| { crate::phone::sheet_closed(id); done(w, window, cx) })))))
+        .child(div().when(tall, |d| d.flex_1()).min_h_0().flex().flex_col().child(body));
+    // The scrim clears as the sheet leaves.
+    let dim = (1. - f.pull.max(0.) / 360.).clamp(0., 1.);
+    deferred(anchored().position(point(px(0.), px(0.))).child(
+        div().id(id).relative().w(px(vw)).h(px(vh))
+            .child(div().id(SharedString::from(format!("{id}-scrim"))).absolute().inset_0().bg(crate::design::color::overlay()).opacity(dim).occlude()
+                .on_mouse_down(MouseButton::Left, cx.listener(move |w, _, window, cx| { cx.stop_propagation(); crate::phone::sheet_closed(id); close(w, window, cx) })))
+            .child(panel))).with_priority(crate::design::layer::MENU).into_any_element()
 }
 
 #[cfg(test)]

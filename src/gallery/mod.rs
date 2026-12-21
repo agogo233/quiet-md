@@ -13,11 +13,10 @@ mod pages;
 mod sync;
 
 use crate::design::{Button, ButtonSize, Segment, Segmented, Toast, ToastTone, color, icon};
-use crate::input::{TextField, TextFieldEvent};
+use crate::input::{MIRROR, TextField, TextFieldEvent, text_in, typing};
 use crate::table::style::*;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 /// Is this launch the panel's?
@@ -29,6 +28,8 @@ pub fn run() {
     let app = crate::platform_application().with_assets(crate::assets::Assets);
     app.run(|cx: &mut App| {
         cx.set_cursor_hide_mode(CursorHideMode::Never);
+        // GPUI Kit's globals and keys first, as the app's (`init_app`)
+        crate::design::kit::init(cx);
         crate::input::bind_keys(cx);
         crate::prefs::show_lang(crate::l10n::Lang::Zh);
         crate::themes::load(&crate::prefs::prefs().theme_id(), false, || cx.text_system().all_font_names());
@@ -47,7 +48,7 @@ fn open(cx: &mut App) {
         focus: !crate::devtools::scripted(),
         ..Default::default()
     };
-    cx.open_window(crate::devtools::parked(options, cx), |window, cx| { crate::devtools::start(window, cx); cx.new(|cx| Gallery::new(window, cx)) }).detach_and_log_err(cx);
+    crate::design::kit::open(crate::devtools::parked(options, cx), |window, cx| { crate::devtools::start(window, cx); cx.new(|cx| Gallery::new(window, cx)) }, cx).detach_and_log_err(cx);
 }
 
 /// A piece of state: its name and, for pieces in rows, which one.
@@ -79,6 +80,8 @@ pub(crate) struct Inputs {
     pub name: Entity<TextField>, pub search: Entity<TextField>, pub area: Entity<TextField>, pub menu_search: Entity<TextField>,
     pub title: Entity<TextField>, pub value: Entity<TextField>, pub find: Entity<TextField>, pub pages: Entity<TextField>,
     pub links: Entity<TextField>, pub option: Entity<TextField>, pub rename: Entity<TextField>,
+    /// On GPUI Kit's input (`design::Input`), an address: full-width `＠` `。` go in as ASCII.
+    pub kit: Entity<crate::design::Input>,
 }
 impl Inputs {
     fn all(&self) -> [&Entity<TextField>; 11] { [&self.name, &self.search, &self.area, &self.menu_search, &self.title, &self.value, &self.find, &self.pages, &self.links, &self.option, &self.rename] }
@@ -118,7 +121,9 @@ impl Gallery {
             name: field("请输入标题", "", cx), search: field("查找或创建选项", "", cx), area: field("", "IF([Pages] > 300, \"long\", \"short\")", cx),
             menu_search: field("查找或创建选项", "", cx), title: field("字段名称", "Status", cx), value: field("值", "300", cx), find: field("搜索", "body", cx),
             pages: field("", "336", cx), links: field("搜索记录", "", cx), option: field("选项名称", "Reading", cx), rename: field("文档标题", "周报 · 第 47 周", cx),
+            kit: cx.new(|cx| { let mut t = crate::design::Input::new("name@example.com", window, cx); t.size = text_sm(); t.email = true; t }),
         };
+        cx.subscribe_in(&inputs.kit, window, |g: &mut Gallery, _, ev: &TextFieldEvent, _, cx| { if let TextFieldEvent::Cancel = ev { g.open = None; g.dialog = None; } cx.notify(); }).detach();
         inputs.area.update(cx, |t, _| { t.multiline = true; t.wrap = true; });
         let on = [("chk", 1), ("sw", 1), ("own", 0), ("lk", 0), ("lk", 2), ("fl", 1), ("fl", 2), ("fl", 4), ("rowchk", 0), ("sort", 0), ("sort", 3)].into_iter().collect();
         let pick = [(("seg", 0), 0), (("seg", 1), 1), (("sw-c", 0), 2), (("type", 0), 1), (("type", 1), 1), (("opt", 0), 1), (("op", 0), 2), (("day", 0), 12), (("month", 0), 10),
@@ -167,24 +172,18 @@ pub(crate) fn group(name: &str, body: Div) -> Div {
     div().flex().flex_col().gap(px(14.)).child(div().text_size(px(12.)).text_color(color::muted_foreground()).child(name.to_string())).child(body)
 }
 
-thread_local! {
-    /// Drawing 浅深对照's second copy: an input draws in one place only, so there it shows its text.
-    static MIRROR: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Whether `e` has the keyboard.
-pub(crate) fn typing(e: &Entity<TextField>, window: &Window, cx: &App) -> bool { !MIRROR.with(|m| m.get()) && e.read(cx).is_focused(window) }
 /// An id for the box round `e`.
 pub(crate) fn box_id(e: &Entity<TextField>) -> (&'static str, usize) { ("in", e.entity_id().as_u64() as usize) }
-/// The text input `e` in `base` (a `Field` or `Textarea`): clicking the box types in it.
-pub(crate) fn text_in<B: ParentElement + InteractiveElement + Styled>(e: &Entity<TextField>, base: B, cx: &App) -> B {
-    if MIRROR.with(|m| m.get()) { return base.child(t(&e.read(cx).text)); }
-    let h = e.read(cx).focus_handle(cx);
-    base.cursor_text().on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&h, cx)).child(div().flex_1().min_w_0().overflow_hidden().child(e.clone()))
-}
 /// A form-height input.
 pub(crate) fn field_in(e: &Entity<TextField>, window: &Window, cx: &App) -> crate::design::Field {
     text_in(e, field_box(box_id(e)).focused(typing(e, window, cx)), cx)
+}
+/// A form-height `design::Input` (浅深对照's second copy shows its text: an input draws in one place).
+pub(crate) fn kit_in(e: &Entity<crate::design::Input>, window: &Window, cx: &App) -> crate::design::Field {
+    let base = field_box(("in", e.entity_id().as_u64() as usize));
+    if let Some(t) = MIRROR.with(|m| m.get()) { return base.child(t(&e.read(cx).text)) }
+    let i = e.read(cx);
+    base.focused(i.is_focused(window)).cursor_text().child(e.clone())
 }
 /// A small input (menus, panels), `glyph` before it.
 pub(crate) fn small_in(e: &Entity<TextField>, glyph: &str, window: &Window, cx: &App) -> crate::design::Field {
@@ -197,7 +196,7 @@ pub(crate) fn small_in(e: &Entity<TextField>, glyph: &str, window: &Window, cx: 
 pub(crate) fn drop<T: StatefulInteractiveElement + IntoElement + 'static>(g: &Gallery, k: K, trigger: T, menu: impl IntoElement, cx: &mut Context<Gallery>) -> Div {
     let open = g.open == Some(k);
     div().relative().child(trigger.on_click(tap(cx, move |g, _, _| g.open = if g.open == Some(k) { None } else { Some(k) })))
-        .when(open, |d| d.child(div().absolute().left_0().top_full().child(deferred(anchored().snap_to_window_with_margin(crate::design::menu::margin()).child(div().pt(px(4.)).child(menu))).with_priority(2))))
+        .when(open, |d| d.child(div().absolute().left_0().top_full().child(deferred(anchored().snap_to_window_with_margin(crate::design::menu::margin()).child(div().pt(px(4.)).child(menu))).with_priority(crate::design::layer::MENU))))
 }
 
 /// Lays its child out and paints it in one look (`theme::with_dark`): components build themselves
@@ -227,6 +226,7 @@ impl Render for Gallery {
         if window.focused(cx).is_none() { window.focus(&self.focus, cx); }
         // the inputs' colours follow the theme
         for e in self.inputs.all() { e.update(cx, |t, _| { t.color = color::foreground(); t.placeholder_color = color::placeholder(); }); }
+        self.inputs.kit.update(cx, |t, _| { t.color = color::foreground(); t.placeholder_color = color::placeholder(); });
         let dark = crate::theme::dark();
         fn refresh(window: &mut Window, cx: &mut App) { crate::themes::touch(); window.refresh(); cx.refresh_windows(); }
         let look = if self.pair { 2 } else if dark { 1 } else { 0 };
@@ -247,11 +247,11 @@ impl Render for Gallery {
         let (name, note, page) = PAGES[self.page];
         let body = if self.pair {
             let col = |g: &mut Gallery, dark: bool, window: &mut Window, cx: &mut Context<Gallery>| {
-                MIRROR.with(|m| m.set(dark));
+                MIRROR.with(|m| m.set(dark.then_some(t as fn(&str) -> Div)));
                 let c = crate::theme::with_dark(dark, || div().id(if dark { "dark-col" } else { "light-col" }).flex_1().min_w_0().p(px(24.)).bg(color::background()).flex().flex_col().gap(px(16.))
                     .child(div().text_size(px(13.)).text_color(color::muted_foreground()).child(if dark { "深色" } else { "浅色" }))
                     .child(page(g, window, cx)).into_any_element());
-                MIRROR.with(|m| m.set(false));
+                MIRROR.with(|m| m.set(None));
                 Scheme { dark, child: c }
             };
             let light = col(self, false, window, cx);

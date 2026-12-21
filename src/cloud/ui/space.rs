@@ -8,7 +8,7 @@
 use super::*;
 use crate::ui::TipExt as _;
 use crate::design::{Button, ButtonSize, Item, Notice, Segment, Segmented, Spinner, alpha, color, geo, icon};
-use crate::settings::group;
+use crate::design::rows::group;
 use fdl_core::remote::cloud::api::{ClearHistory, LibrarySpace, SpaceFile, SpaceList, SpaceSort, SpaceType, Usage};
 use gpui::prelude::FluentBuilder;
 use gpui::FontWeight;
@@ -223,7 +223,7 @@ fn help(quota: u64) -> AnyElement {
             .child(crate::design::Popover::new("sync-space-help-pop").padded().w(px(300.)).gap(px(6.))
                 .on_mouse_down_out(|_, window, _| { HELP.set((false, HELP.get().1)); window.refresh() })
                 .children(lines.into_iter().map(|l| div().w_full().min_w_0().text_size(px(geo().text)).line_height(px(geo().text * 1.5)).child(l)))))
-            .with_priority(2)
+            .with_priority(crate::design::layer::MENU)
     });
     div().relative().flex_none().my(px(-4.))
         .child(b)
@@ -555,7 +555,7 @@ fn file_row(l: &LibrarySpace, o: &SpaceOpen, it: &SpaceFile, f: Option<&FolderSy
     if let Some(f) = f {
         if matches!(k, Kind::Document | Kind::Markdown | Kind::Board | Kind::Table) && !it.deleted && has { items.push((tr("打开", "Open").into(), Act::OpenFile(f.key.clone(), it.path.clone()))) }
         for u in users.iter().take(3) { items.push((crate::localized_format!("打开《{}》", "Open “{}”", display_name(u)), Act::OpenFile(f.key.clone(), u.clone()))) }
-        if has && local() && !crate::cloud::sync_first() { items.push((crate::local_folders::show_in_files().to_string(), Act::Reveal(f.key.clone(), it.path.clone()))) }
+        if has && local() && !crate::cloud::sync_first() { items.push((crate::local_files::show_in_files().to_string(), Act::Reveal(f.key.clone(), it.path.clone()))) }
         if it.deleted && local() { items.push((tr("恢复到原处", "Restore").into(), Act::RestoreFile(l.id.clone(), it.path.clone()))) }
     }
     let danger = it.history_bytes > 0;

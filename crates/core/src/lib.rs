@@ -6,6 +6,9 @@
 #![cfg_attr(target_family = "wasm", deny(clippy::disallowed_methods))]
 
 pub mod app_dirs;
+pub mod app_settings;
+#[cfg(not(any(target_family = "wasm", target_os = "ios")))]
+pub mod proxy;
 pub mod app_url;
 pub mod asset_users;
 pub mod block_ref;
@@ -25,6 +28,7 @@ pub mod disk;
 pub mod doc_stats;
 pub mod drop_later;
 pub mod docxml;
+pub mod feishu_link;
 pub mod doc_kind;
 pub mod editor;
 pub mod emoji;
@@ -40,6 +44,7 @@ pub mod git_push;
 mod format_fuzz_tests;
 pub mod daily;
 pub mod guides;
+pub mod highlight;
 pub mod html_page;
 pub mod journal;
 pub mod lang;
@@ -57,6 +62,7 @@ pub mod model;
 pub mod natural;
 pub mod palette;
 pub mod paths;
+pub mod perf;
 pub mod pins;
 pub mod proofing;
 pub mod props;
@@ -64,6 +70,7 @@ pub mod provenance;
 pub mod paste;
 pub mod picture;
 pub mod remote;
+pub mod search;
 pub mod shown;
 pub mod siyuan;
 pub mod spacing;

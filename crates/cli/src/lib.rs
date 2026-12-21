@@ -10,6 +10,7 @@ mod boards;
 mod comments;
 mod entries;
 mod fail;
+mod feishu;
 mod help;
 mod history;
 mod js;
@@ -49,7 +50,7 @@ pub struct Args {
     read: std::cell::RefCell<std::collections::HashSet<String>>,
 }
 
-const FLAGS: &[&str] = &["force", "json", "dry-run", "section", "no-heading", "recursive", "done", "undone", "markdown", "start", "end", "help", "version", "replace", "full", "any", "create-fields", "two-way", "single", "stats", "open", "trash", "seq-auto", "no-seq-auto", "relative", "all", "regex", "device", "merge", "everywhere", "token-stdin", "wrangler", "page", "solved", "history", "duplicates", "deleted", "internal", "off", "now", "exact", "qr", "chinese", "paths", "exit", "png", "focus"];
+const FLAGS: &[&str] = &["force", "json", "dry-run", "section", "no-heading", "recursive", "done", "undone", "markdown", "start", "end", "help", "version", "replace", "full", "any", "create-fields", "two-way", "single", "stats", "open", "trash", "seq-auto", "no-seq-auto", "relative", "all", "regex", "device", "merge", "everywhere", "token-stdin", "wrangler", "page", "solved", "history", "duplicates", "deleted", "internal", "off", "now", "exact", "qr", "chinese", "paths", "exit", "png", "focus", "lark", "secret-stdin", "device-code", "watch", "no-sync", "delete-on-feishu", "browser", "quiet"];
 
 pub fn parse(raw: Vec<String>) -> R<Args> {
     let a = parse_as(raw.clone(), false)?;
@@ -346,6 +347,7 @@ fn to_calls(cmd: &str, a: &mut Args, input: &mut Input) -> R<(Vec<(String, Value
         ("settings", _) => {
             put(&mut v, "folder", a.get("in"));
             put(&mut v, "trash_days", num("trash-days")); put(&mut v, "history_limit", num("history-limit"));
+            put(&mut v, "pictures", a.get("pictures"));
             if !a.all("set").is_empty() { v["set"] = json!(a.all("set")); }
             "settings"
         }
@@ -609,6 +611,8 @@ fn run(a: &mut Args, mut input: Input, out: &mut String) -> R<()> {
         "render" => return render::render(a, out),
         // Cloud sync: the account and the synced folders, no library to open first.
         "sync" => return sync::sync(a, out),
+        // Feishu sync: the account, and folders whose libraries it opens itself.
+        "feishu" | "lark" => return feishu::feishu(a, out),
         // A folder's history as a Git repository: the cloud's or the local one, no library to open.
         "export" if a.get("git").is_some() => return history::export_git(a, out),
         // A synced folder's cloud history, by block (docs/design/history-and-sync.md §4).

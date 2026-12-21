@@ -2,8 +2,8 @@
 //! library the desktop's way (`local::sync_folder`).
 
 use super::*;
-use fdl_core::api::sync::remote::cloud::FakeCloud;
-use fdl_core::api::sync::remote::cloud::local::{sign_in, sync_folder, turn_on};
+use fdl_core::api::sync::cloud::FakeCloud;
+use fdl_core::api::sync::cloud::local::{sign_in, sync_folder, turn_on};
 use fdl_core::api::sync::remote::{Request, Response};
 
 const BASE: &str = "https://app.fake.test";
@@ -437,7 +437,7 @@ fn a_first_download_fetched_ahead_takes_it_and_asks_for_none_itself() {
             let body = serde_json::to_vec(&serde_json::json!({ "shas": g })).unwrap();
             let r = browser.send(Request { method: "POST".into(), url: a.url.clone(), headers: a.headers.clone(), body: Some(body) }).unwrap();
             assert_eq!(r.status, 200);
-            let got = fdl_core::api::sync::remote::cloud::api::decode_batch(&r.body).unwrap();
+            let got = fdl_core::api::sync::cloud::api::decode_batch(&r.body).unwrap();
             let bytes: usize = got.iter().map(|(_, _, b)| b.len()).sum();
             assert!(bytes <= (4 << 20) + (64 << 10), "{bytes} bytes in a request");
             size += bytes;
@@ -515,7 +515,7 @@ fn a_folder_renamed_here_or_elsewhere_syncs_on_under_its_new_name() {
 /// plaintext, the note in it as it was.
 #[test]
 fn a_folder_still_encrypted_opens_in_a_browser_with_the_recovery_code() {
-    use fdl_core::api::sync::remote::cloud::e2ee::account::{DeviceKeys, setup};
+    use fdl_core::api::sync::cloud::e2ee::account::{DeviceKeys, setup};
     let cloud = Arc::new(FakeCloud::new());
     let desk_home = temp("enc-desk-home");
     let desk = Home::at(&desk_home, BASE);
@@ -538,7 +538,7 @@ fn a_folder_still_encrypted_opens_in_a_browser_with_the_recovery_code() {
     let lib = libs.into_iter().find(|l| l.id == link.library).unwrap();
     assert_eq!(lib.name, "", "no keys here: the name stays sealed");
     assert!(matches!(web.open(&lib), Err(Error::Locked(_))), "not opened without the keys");
-    let other = fdl_core::api::sync::remote::cloud::e2ee::recovery::RecoveryKey::from_bytes([9; 32]).words(false).join(" ");
+    let other = fdl_core::api::sync::cloud::e2ee::recovery::RecoveryKey::from_bytes([9; 32]).words(false).join(" ");
     let Err(Error::Locked(m)) = web.recover(&other) else { panic!("refused") };
     assert!(m.starts_with("recovery: "), "{m}");
     web.recover(&rk.code().unwrap()).unwrap();

@@ -219,6 +219,7 @@ pub fn keepable(blocks: Vec<Block>) -> Vec<Block> {
                 out.extend(keepable(b.children));
                 continue;
             }
+            BlockKind::Html(HtmlBlock { source, .. }) => { b.text = RichText::plain(source.as_ref()); b.kind = BlockKind::code("HTML"); }
             BlockKind::File(_) | BlockKind::Board(_) | BlockKind::DataTable(_) | BlockKind::Countdown(_) | BlockKind::SubPageList | BlockKind::Raw { .. } => continue,
             BlockKind::Table(t) => for c in t.rows.iter_mut().flatten() { c.blocks = keepable(std::mem::take(&mut c.blocks)); },
             _ => {}
@@ -260,6 +261,8 @@ struct Piece {
     nest: Option<Box<(String, Vec<Piece>)>>,
     /// An HTML block written as it is (`Code { raw }`).
     html: bool,
+    /// A picture.
+    picture: bool,
 }
 
 struct Writer<'a> {
@@ -317,6 +320,16 @@ impl Writer<'_> {
     }
 
     /// `blocks`, one piece per block written (empty ones are left out).
+    /// `pieces` to look at, not to write: the files it would copy and the pictures it would miss left uncounted.
+    fn probe(&mut self, bs: &[Block]) -> Vec<Piece> {
+        let (files, generated, missing, nest) = (self.files.len(), self.generated.len(), self.missing, self.nest.take());
+        let out = self.pieces(bs);
+        self.files.truncate(files);
+        self.generated.truncate(generated);
+        (self.missing, self.nest) = (missing, nest);
+        out
+    }
+
     fn pieces(&mut self, bs: &[Block]) -> Vec<Piece> {
         let mut out: Vec<Piece> = vec![];
         let mut prev_list = false;
@@ -360,7 +373,7 @@ impl Writer<'_> {
             // (only as it was written: not after a space first became `&#32;`)
             let nest = nest.filter(|(head, kids)| s.strip_prefix(head.as_str()).and_then(|r| r.strip_prefix('\n')) == Some(indent(&joined_raw(kids), "    ").as_str())).map(Box::new);
             let html = matches!(b.kind, BlockKind::Code { raw: true, .. }) && crate::paste::reads_as_html_block(&b.text.text);
-            out.push(Piece { sep, text: s, para: b.kind == BlockKind::Text && b.children.is_empty(), list, nest, html });
+            out.push(Piece { sep, text: s, para: b.kind == BlockKind::Text && b.children.is_empty(), list, nest, html, picture: matches!(b.kind, BlockKind::Image { .. }) });
             prev_list = list;
         }
         out
@@ -379,13 +392,19 @@ impl Writer<'_> {
         let text = if b.is_toc() { b.text.text.clone() } else { inline(&one_line, &mut |k| self.object_link(k)) };
         let text = if !self.opts.file { text } else if b.kind == BlockKind::Text && b.text.is_empty() { BLANK.into() } else if text == BLANK { format!("\\{BLANK}") } else { hold_end(text) };
         // An item that is only a picture (`- ![alt](src)`, as read): the picture on the item's line, when it is one line.
-        let picture = (self.opts.file && b.text.is_empty() && matches!(b.kind, BlockKind::Bullet | BlockKind::Ordered { .. } | BlockKind::Todo { .. })
-            && matches!(b.children.first().map(|c| &c.kind), Some(BlockKind::Image { .. })))
-            .then(|| joined_raw(&self.pieces(&b.children[..1]))).filter(|p| !p.is_empty() && !p.contains('\n'));
-        let rest = &b.children[picture.is_some() as usize..];
+        // What is written first under it, as read back: after children written as nothing (a 电子表格 alone),
+        // out of a column (a grid is what its columns hold), or it would be read back as the item's.
+        let item = self.opts.file && b.text.is_empty() && matches!(b.kind, BlockKind::Bullet | BlockKind::Ordered { .. } | BlockKind::Todo { .. });
+        let mut kids = (item && !b.children.is_empty()).then(|| self.pieces(&b.children));
+        let picture = kids.as_mut().filter(|ps| ps.first().is_some_and(|p| p.picture && !p.text.is_empty() && !p.text.contains('\n'))).map(|ps| {
+            let p = ps.remove(0);
+            // (the next one first under the item now, as written on its own)
+            if let Some(next) = ps.first_mut() { next.sep = ""; }
+            p.text
+        });
         let nested = |w: &mut Self, head: String| -> String {
             // (children written as nothing, a 电子表格 alone, add no line)
-            let pieces = if rest.is_empty() { vec![] } else { w.pieces(rest) };
+            let pieces = match kids { Some(ps) => ps, None if b.children.is_empty() => vec![], None => w.pieces(&b.children) };
             let kids = joined_raw(&pieces);
             if kids.is_empty() {
                 return head;
@@ -433,7 +452,7 @@ impl Writer<'_> {
             // Read from `> [!tip]+ 标题`: written so again, a bold first paragraph its title.
             BlockKind::Callout { md: Some(ty), .. } => {
                 // (the first block written, as read back: blocks Markdown has nothing for are none)
-                let first = b.children.iter().position(|c| !self.pieces(std::slice::from_ref(c)).is_empty());
+                let first = b.children.iter().position(|c| !self.probe(std::slice::from_ref(c)).is_empty());
                 let (title, body) = match first.map(|k| (k, &b.children[k])) {
                     Some((k, t)) if callout_title(t) => {
                         let mut t = t.text.clone();
@@ -493,6 +512,10 @@ impl Writer<'_> {
             BlockKind::Table(t) => table(t, self.opts.file, &mut |k| self.object_link(k)),
             BlockKind::Grid | BlockKind::Column { .. } => self.blocks(&b.children),
             // An add-on block: Markdown has nothing for it.
+            BlockKind::Html(HtmlBlock { source, .. }) => {
+                let fence = "`".repeat(source.lines().map(|l| l.trim_start().chars().take_while(|c| *c == '`').count() + 1).max().unwrap_or(0).max(3));
+                format!("{fence}html\n{source}\n{fence}")
+            }
             BlockKind::Countdown(_) => String::new(),
             // A 画板 with 所有内容: its SVG, linking to its `.excalidraw`;
             // otherwise its words.
@@ -516,6 +539,12 @@ impl Writer<'_> {
             // A 数据表: the shown view as a Markdown table.
             BlockKind::DataTable(t) => self.opts.tables.map(|f| f(&self.opts.library_dir.map(Path::to_path_buf).unwrap_or_else(crate::library_paths::active_or_none), t)).unwrap_or_default(),
             BlockKind::File(f) => self.file_link(f).map(|url| format!("[{}]({url})", escape(&f.name))).unwrap_or_else(|| escape(&f.name)),
+            // 嵌入: Obsidian's `![[…]]` as read, else the mention as a link with `!` before it
+            BlockKind::Embed { .. } => match b.embed_target() {
+                Some(crate::model::EmbedTarget::Wiki(_)) => b.text.text.trim().to_string(),
+                Some(crate::model::EmbedTarget::Doc(l)) => format!("![[{}]]", l.title.replace(['[', ']', '|', '#'], " ").trim()),
+                None => text,
+            },
             BlockKind::SubPageList => {
                 self.opts.sub_pages.iter().map(|t| format!("- {}", escape(&crate::model::display_title(t)))).collect::<Vec<_>>().join("\n")
             }
@@ -1160,6 +1189,24 @@ fn wiki_walk(blocks: &mut [Block], find: &mut dyn FnMut(&str) -> Option<PathBuf>
     }
 }
 
+/// On reading a library's Markdown page: a paragraph that is just `![[page]]` (a page, or a
+/// `.excalidraw` drawing, by name; a picture is `wiki_images`') is a 嵌入 (#831) of it, shown
+/// editable; its words stay `![[…]]`, so the file reads and writes as before and a page renamed
+/// retargets it as any embed (`retarget_embeds`).
+pub fn wiki_page_embeds(blocks: &mut [Block]) {
+    for b in blocks.iter_mut() {
+        wiki_page_embeds(&mut b.children);
+        if b.kind != BlockKind::Text || !b.children.is_empty() || b.text.runs.iter().any(|r| r.marks != Marks::default()) { continue }
+        let Some(inner) = b.text.text.trim().strip_prefix("![[").and_then(|r| r.strip_suffix("]]")) else { continue };
+        let name = inner.split(['#', '|']).next().unwrap_or(inner).trim();
+        if name.is_empty() || name.contains(['[', ']', '^']) || inner.contains('#') { continue }
+        let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+        if !matches!(ext.as_str(), "" | "md" | "excalidraw") && !name.to_ascii_lowercase().ends_with(".excalidraw.md") { continue }
+        b.kind = BlockKind::Embed { view: FileView::Preview, height: None };
+        b.text = RichText::plain(b.text.text.trim());
+    }
+}
+
 /// One of the settings Obsidian keeps for `vault` (`.obsidian/app.json`), as written there;
 /// None when the vault has no such file or the file does not set it.
 pub fn obsidian_setting(vault: &Path, key: &str) -> Option<serde_json::Value> {
@@ -1345,6 +1392,16 @@ pub fn resolve_wiki(name: &str, from: &Path, vault: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The page `![[name]]` shows (嵌入, #831): `resolve_wiki`'s Markdown page, else a Quiet
+/// document (`name.xml`) or a drawing (`name.excalidraw`) by that name, as the library names a
+/// page's file by its title; a name that already says its file is just that.
+pub fn resolve_wiki_page(name: &str, from: &Path, vault: &Path) -> Option<PathBuf> {
+    resolve_wiki(name, from, vault).or_else(|| {
+        if Path::new(name.trim()).extension().is_some_and(|e| e.eq_ignore_ascii_case("md")) || name.trim().is_empty() { return None }
+        ["xml", "excalidraw"].into_iter().find_map(|ext| resolve_wiki(&format!("{}.{ext}", name.trim()), from, vault))
+    })
+}
+
 type Names = std::collections::HashMap<String, Vec<PathBuf>>;
 
 /// Every file in `vault` by lower-case name (folders starting with `.` skipped;
@@ -1475,7 +1532,10 @@ fn preserve(original: &str, pieces: &[Piece], opts: &Options, strict: bool, leas
     let lines: Vec<&str> = norm.lines().collect();
     let kept: std::collections::HashSet<&str> = out.lines().collect();
     let lost: Vec<&str> = crate::paste::unfenced(&lines).filter(|l| crate::paste::link_def(l).is_some() && !kept.contains(l)).collect();
-    if !lost.is_empty() {
+    // A file of link definitions alone (no blocks): as it is, the blank lines between them too.
+    if !lost.is_empty() && out.trim().is_empty() && lines.iter().all(|l| l.trim().is_empty() || crate::paste::link_def(l).is_some()) {
+        out = norm.trim_start_matches('\n').to_string();
+    } else if !lost.is_empty() {
         let n = out.trim_end().len();
         out.truncate(n);
         out = format!("{out}{}{}\n", if out.is_empty() { "" } else { "\n\n" }, lost.join("\n"));
@@ -1489,8 +1549,12 @@ fn preserve(original: &str, pieces: &[Piece], opts: &Options, strict: bool, leas
 /// the lines an edited item's children were written in, dedented (`nested_kept`).
 fn preserve_body(norm: &str, pieces: &[Piece], opts: &Options, strict: bool, least: bool) -> String {
     let norm = norm.to_string();
-    let (mut blocks, spans) = crate::paste::markdown_to_blocks_with_lines(&norm, crate::paste::Off { file: true, alt: true, ..Default::default() });
+    let (mut blocks, mut spans) = crate::paste::markdown_to_blocks_with_lines(&norm, crate::paste::Off { file: true, alt: true, ..Default::default() });
     if blocks.len() != spans.len() { return joined(pieces); }
+    // A fence left open runs to the end of the file, past its last line break into the nothing after
+    // it: its lines end with the file's (which its ending below gives again), not with one more.
+    let last = norm.split('\n').count() - norm.ends_with('\n') as usize;
+    for (a, b) in &mut spans { (*a, *b) = ((*a).min(last), (*b).min(last)); }
     // As written, before the sources resolve and `![[…]]` embeds are found (as absolute paths):
     // those stay written as they are.
     let absolute: Vec<bool> = blocks.iter().map(|b| opts.dir.is_some() && stale(b, opts, true)).collect();
@@ -2184,7 +2248,7 @@ fn run_on(out: &mut String, from: usize, next: &str) -> Option<usize> {
 /// is not the writer's formatting: fold state, column widths (fitted to the
 /// text on reading), empty paragraphs and whitespace.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Loss { IconCover, Colors, LineBreaks, Align, Indent, HeadingNumbers, DeepHeadings, CodeOptions, Callout, Grid, Table, ImageSize, Files, Objects, Board, DataTable, Countdown, SubPages, Unknown,
+pub enum Loss { IconCover, Colors, LineBreaks, Align, Indent, HeadingNumbers, DeepHeadings, CodeOptions, Callout, Grid, Table, ImageSize, Files, Embeds, Objects, Board, DataTable, Countdown, SubPages, Unknown,
     /// The other way: a Markdown file's front matter, which a document has no place for.
     FrontMatter }
 
@@ -2236,11 +2300,12 @@ fn lost_in(bs: &[Block], cell: bool, out: &mut std::collections::BTreeSet<Loss>)
             }
             BlockKind::Image { width, height, crop, .. } if width.is_some() || height.is_some() || crop.is_some() => add(Loss::ImageSize),
             BlockKind::File(_) => add(Loss::Files),
+            BlockKind::Embed { view: FileView::Card, .. } | BlockKind::Embed { height: Some(_), .. } => add(Loss::Embeds),
             BlockKind::Board(_) => add(Loss::Board),
             BlockKind::DataTable(_) => add(Loss::DataTable),
             BlockKind::Countdown(_) => add(Loss::Countdown),
             BlockKind::SubPageList => add(Loss::SubPages),
-            BlockKind::Raw { .. } => add(Loss::Unknown),
+            BlockKind::Html(_) | BlockKind::Raw { .. } => add(Loss::Unknown),
             _ => {}
         }
         if !matches!(b.kind, BlockKind::Code { .. }) {
@@ -3721,6 +3786,23 @@ mod tests {
     /// Read with `wiki` (as a library document is), the embeds are pictures;
     /// written back with the file as `original`, they keep `![[…]]`, also when
     /// a block beside them changed. Another picture in one's place is `![](…)`.
+    /// 嵌入 (#831): a paragraph that is just `![[page]]` is the page shown in place, written back
+    /// as it was; a picture, words around it or a heading's part are not; a page's 嵌入 exported
+    /// to Markdown is `![[title]]`.
+    #[test]
+    fn wiki_page_embeds_read_and_write_back() {
+        let src = "intro\n\n![[周报]]\n\n![[a.png]]\n\nsee ![[x]] here\n\n![[Note#Part]]\n\n![[图.excalidraw]]\n";
+        let mut d = parse_file(src, "t", None);
+        wiki_page_embeds(&mut d.blocks);
+        let kinds: Vec<bool> = d.blocks.iter().map(|b| matches!(b.kind, BlockKind::Embed { view: FileView::Preview, .. })).collect();
+        assert_eq!(kinds, [false, true, false, false, false, true]);
+        assert_eq!(d.blocks[1].embed_target(), Some(EmbedTarget::Wiki("周报")));
+        assert_eq!(write_file(&d, "", None), src);
+        let link = InlineDocLink { id: "w".into(), title: "周报 [1]".into() };
+        let e = Document { blocks: vec![crate::docxml::embed_block(link, FileView::Card)], ..parse_file("", "t", None) };
+        assert_eq!(write_file(&e, "", None).trim(), "![[周报  1]]");
+    }
+
     #[test]
     fn wiki_embeds_round_trip_in_place() {
         let root = crate::vfs::TestDir::new("fdl-embed-rt");
@@ -3985,6 +4067,29 @@ mod tests {
         let _ = crate::vfs::remove_dir_all(&v);
     }
 
+    /// 嵌入 (#831): `![[name]]` in a Markdown page finds a Markdown page first, then a Quiet
+    /// document or a drawing of that name; a link (`resolve_wiki`) still finds only Markdown.
+    #[test]
+    fn a_wiki_embed_finds_quiet_documents_too() {
+        let v = crate::vfs::TestDir::new("fdl-wiki-page");
+        for f in ["notes/Here.md", "notes/Plain.md", "Doc.xml", "work/周报.xml", "Both.md", "Both.xml", "Board.excalidraw"] {
+            let p = v.join(f);
+            crate::vfs::create_dir_all(p.parent().unwrap()).unwrap();
+            crate::vfs::write(&p, b"x").unwrap();
+        }
+        let from = v.join("notes/Here.md");
+        let r = |name: &str| resolve_wiki_page(name, &from, &v).map(|p| p.strip_prefix(&v).unwrap().to_string_lossy().replace('\\', "/"));
+        assert_eq!(r("Plain").as_deref(), Some("notes/Plain.md"), ".md embeds .md");
+        assert_eq!(r("Doc").as_deref(), Some("Doc.xml"), ".md embeds a Quiet document");
+        assert_eq!(r("周报").as_deref(), Some("work/周报.xml"));
+        assert_eq!(r("Both").as_deref(), Some("Both.md"), "Markdown first, as Obsidian");
+        assert_eq!(r("Board").as_deref(), Some("Board.excalidraw"));
+        assert_eq!(r("Doc.md"), None);
+        assert_eq!(r("Missing"), None);
+        assert_eq!(resolve_wiki("Doc", &from, &v), None, "a link is Obsidian's");
+        let _ = crate::vfs::remove_dir_all(&v);
+    }
+
     /// Where links are looked up: the vault, a mounted folder, an imported
     /// vault's top folder in the library, else the page's folder.
     #[test]
@@ -4198,6 +4303,18 @@ mod html_blocks {
 
     /// A list item that is only a picture (`- ![alt](src)`, as Obsidian writes it) reads as a bullet
     /// holding the image, and is written back the same, also when nothing hands the writer the original.
+    /// A fence left open runs to the end of the file: saved untouched, the file ends as it did, with no
+    /// line break more (format fuzz, seeds 5047 and 8024: an HTML block runs on to a blank line, so a
+    /// fence right under it closes nothing and opens one). A file of link definitions alone keeps the
+    /// blank lines between them (seeds 13171, 16482).
+    #[test]
+    fn a_fence_left_open_and_link_definitions_alone_keep_the_file() {
+        for md in ["[r]: https://e.com/7\n\n[s]: https://e.com/6 \"t\"\n", "[r]: https://e.com/7\n\n\n[s]: https://e.com/6", "```\n", "a\n\n```\n", "a\n\n```c\nx\n", "```\nx\n\n", "a\n\n```\nx", "<div>\nh\n</div>\n```c\nx\n\n```\n", "a\n\n~~~\nb\n"] {
+            let saved = write_file_with(&parse_file(md, "t", None), "", &Options { original: Some(md), ..Default::default() }).text;
+            assert_eq!(saved, md, "{md:?}");
+        }
+    }
+
     #[test]
     fn a_list_items_sole_image_round_trips() {
         for md in ["- ![湖边](assets/a.jpg)\n- next\n", "1. ![](b.png)\n2. two\n", "- [ ] ![x](d.png)\n    under\n", "- <img src=\"e.png\" width=\"300\">\n"] {
@@ -4208,5 +4325,20 @@ mod html_blocks {
         // Obsidian's `|300` width, kept as the file wrote it.
         let md = "- ![a|300](c.png)\n";
         assert_eq!(write_file_with(&parse_file(md, "t", None), "", &Options { original: Some(md), ..Default::default() }).text, md);
+        // A picture after children written as nothing (a quote of a 电子表格 alone) is still the
+        // first thing under the item: on its line, or it reads back there (format fuzz, seed 408).
+        let sheet = Block::new(BlockKind::Raw { tag: "sheet".into(), xml: "<sheet token=\"s\"/>".into() }, RichText::default());
+        let picture = Block::new(BlockKind::Image { src_kind: "path".into(), src: "p.png".into(), width: None, height: None, caption: None, crop: None, share: None }, RichText::default());
+        let item = Block::new(BlockKind::Bullet, RichText::default()).with_children(vec![Block::new(BlockKind::Quote, RichText::default()).with_children(vec![sheet]), picture.clone()]);
+        let once = write_file(&Document { blocks: vec![item], ..Default::default() }, "", None);
+        assert!(once.starts_with("- <img src=\"p.png\"") && once.lines().count() == 1, "{once}");
+        assert_eq!(write_file(&parse_file(&once, "t", None), "", None), once);
+        // … and one in a column (a grid is what its columns hold), with a block after it (seed 1400).
+        let column = Block::new(BlockKind::Column { ratio: 0.5 }, RichText::default()).with_children(vec![picture]);
+        let code = Block::new(BlockKind::Code { lang: "Rust".into(), caption: None, wrap: false, show_code: true, raw: false, lines: Default::default() }, RichText::plain("x"));
+        let item = Block::new(BlockKind::Ordered { seq: None }, RichText::default()).with_children(vec![Block::new(BlockKind::Grid, RichText::default()).with_children(vec![column]), code]);
+        let once = write_file(&Document { blocks: vec![item], ..Default::default() }, "", None);
+        assert!(once.starts_with("1. <img src=\"p.png\"") && once.contains("\n    ```rust\n"), "{once}");
+        assert_eq!(write_file(&parse_file(&once, "t", None), "", None), once);
     }
 }

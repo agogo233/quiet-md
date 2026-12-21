@@ -9,17 +9,9 @@ use crate::model::{Block, BlockKind, Document, RichText};
 use gpui::*;
 use std::path::{Path, PathBuf};
 
-/// The open 导出 Markdown 设置 dialog: the page, and 所有内容 picked.
-pub struct ExportMd {
-    pub id: String,
-    pub all: bool,
-}
-
 const MARKDOWN_EXTS: [&str; 6] = ["md", "markdown", "mdown", "mdx", "mark", "txt"];
 
-/// What the header's 导入 menu picks.
-#[derive(Clone, Copy)]
-pub(crate) enum ImportKind { Markdown, Folder, SiYuan, DocxXml, Csv }
+pub(crate) use crate::import_sources::ImportKind;
 
 /// What a 导入 row does: a kind of file to pick, or the 从其他应用导入… panel.
 #[derive(Clone, Copy)]
@@ -43,10 +35,6 @@ pub(crate) fn import_list() -> Vec<(&'static str, &'static str, &'static str, Op
 pub(crate) const IMPORT_FOLDER_LIMIT: usize = 2000;
 /// Bigger files are not documents.
 const IMPORT_FILE_LIMIT: u64 = 32 * 1024 * 1024;
-
-/// The 从其他应用导入… panel while open: where its imports go (`import_items`' parent), and the
-/// folders of other apps found on this computer (None while still looking).
-pub(crate) struct ImportApps { pub(crate) parent: Option<String>, pub(crate) found: Option<Vec<crate::import_sources::Found>>, pub(crate) choose: Option<Choice> }
 
 /// An Obsidian vault is still Obsidian's: the panel asks whether to use it where it is or copy it
 /// (`Pick`: the vault is yet to be picked; `At`: this vault, found or picked through 导入文件夹…).
@@ -182,7 +170,17 @@ impl Drop for NoCloudDownloads {
 /// folder being imported, where `![[picture.png]]` embeds are also looked up.
 pub(crate) fn import_markdown(store: &mut crate::store::Store, path: &Path, root: Option<&Path>, parent: Option<&str>) -> anyhow::Result<String> {
     let (doc, front) = read_markdown(path, root, &fdl_core::library_paths::assets_in(store.top_dir()))?;
-    store.create_markdown_in(&doc, &front, parent)
+    let id = store.create_markdown_in(&doc, &front, parent)?;
+    settle(store, &id, &doc);
+    Ok(id)
+}
+
+/// The pictures an import copied into the library's `.assets/` for page `id` (`doc`, as made), beside
+/// it when its pictures go there (`Store::settle_files`; `localize_images_in` names each copy anew).
+fn settle(store: &mut crate::store::Store, id: &str, doc: &Document) {
+    let assets = fdl_core::library_paths::assets_in(store.top_dir());
+    let copied: Vec<std::path::PathBuf> = doc.asset_sources().iter().map(std::path::PathBuf::from).filter(|p| p.starts_with(&assets) && p.fs_is_file()).collect();
+    if let Err(e) = store.settle_files(id, &copied).map(drop) { store.warnings.push(format!("未能把图片放到文档旁：{e}")); }
 }
 
 /// `import_markdown`'s document and front matter, its pictures copied into
@@ -240,7 +238,7 @@ pub(crate) fn tree(store: &mut crate::store::Store, t: &Scanned, root: &Path, pa
     for p in &t.docs {
         let made = if crate::local_files::is_markdown_path(p) {
             let read = { let _local = NoCloudDownloads::new(); read_markdown(p, Some(root), &fdl_core::library_paths::assets_in(store.top_dir())) };
-            read.and_then(|(doc, front)| store.create_markdown_in(&doc, &front, Some(&id)))
+            read.and_then(|(doc, front)| { let made = store.create_markdown_in(&doc, &front, Some(&id))?; settle(store, &made, &doc); Ok(made) })
         } else { store.import_into(p, Some(&id)) };
         match made { Ok(doc) => keep_times(store, &doc, p), Err(_) => *failed += 1 }
     }
@@ -252,7 +250,7 @@ pub(crate) fn import_file(store: &mut crate::store::Store, p: &Path, parent: Opt
     let ext = p.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
     let id = match ext.as_str() {
         _ if crate::local_files::is_markdown_path(p) => import_markdown(store, p, None, parent),
-        e if MARKDOWN_EXTS.contains(&e) => markdown_document(p, &fdl_core::library_paths::assets_in(store.top_dir())).map_err(anyhow::Error::from).and_then(|doc| store.create_from_in(&doc, parent)),
+        e if MARKDOWN_EXTS.contains(&e) => markdown_document(p, &fdl_core::library_paths::assets_in(store.top_dir())).map_err(anyhow::Error::from).and_then(|doc| { let made = store.create_from_in(&doc, parent)?; settle(store, &made, &doc); Ok(made) }),
         "xml" => store.import_into(p, parent),
         "csv" | "tsv" => import_csv(store, p, parent),
         _ => Err(anyhow::anyhow!("文件格式不支持")),
@@ -352,7 +350,7 @@ pub(crate) fn import_csv(store: &mut crate::store::Store, path: &Path, parent: O
     let text = String::from_utf8_lossy(&bytes);
     let text = text.trim_start_matches('\u{feff}');
     let name = path.file_stem().and_then(|s| s.to_str()).filter(|s| !s.trim().is_empty()).unwrap_or(crate::l10n::text("未命名数据库"));
-    let mut base = crate::table::Base::default();
+    let mut base = fdl_core::table::Base::default();
     let t = crate::table::csv::import(&mut base, name, text);
     base.tables.push(t);
     // The web build has no 数据表 (no SQLite) but in an agent's panel, whose server has.
@@ -432,6 +430,16 @@ pub fn markdown_document(path: &Path, assets: &Path) -> std::io::Result<Document
     Ok(Document { title: RichText::plain(stem), icon: None, cover: None, blocks, props: None, comments: vec![] })
 }
 
+/// The 导入 rows, bringing things into `parent` (None: the top-level folder in front): the 导入 submenu
+/// of every 新建 menu. `pick` runs the one picked.
+pub(crate) fn items(parent: Option<String>, pick: std::rc::Rc<dyn Fn(ImportPick, Option<String>, &mut Window, &mut App)>) -> Vec<crate::design::MenuItem> {
+    import_list().into_iter().map(|(id, glyph, label, desc, what)| {
+        let (parent, pick) = (parent.clone(), pick.clone());
+        let row = crate::design::MenuItem::new(id).icon(glyph).label(label);
+        match desc { Some(d) => row.description(d), None => row }.on_click(move |_, window, cx| pick(what, parent.clone(), window, cx))
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{BlockKind, markdown_document, percent_decode};
@@ -479,11 +487,11 @@ mod tests {
         let check = |store: &mut crate::store::Store, id: &str| {
             let path = store.file_path(id).unwrap();
             let text = std::fs::read_to_string(&path).unwrap();
-            let up = "../".repeat(path.parent().unwrap().strip_prefix(tmp.join("library")).unwrap().components().count());
-            assert_eq!(text.matches(&format!("{up}.assets/")).count(), names.len(), "{text}");
+            // Beside the page, in its own folder, written from the file (图片存放位置 › 跟随文档).
+            assert_eq!(text.matches("](Note.assets/").count() + text.matches("\"Note.assets/").count(), names.len(), "{text}");
             assert!(!text.contains('\\') && !text.contains(&*tmp.to_string_lossy()) && !text.contains("file:") && !text.contains("pics"), "{text}");
             let doc = store.load(id).unwrap();
-            let assets = fdl_core::library_paths::assets_in(&tmp.join("library"));
+            let assets = path.parent().unwrap().join("Note.assets");
             let pics: Vec<std::path::PathBuf> = doc.blocks.iter().filter_map(|b| match &b.kind { BlockKind::Image { src, .. } => Some(src.into()), _ => None }).collect();
             assert_eq!(pics.len(), names.len(), "{text}");
             assert!(pics.iter().all(|p| p.starts_with(&assets) && p.is_file()), "{pics:?}");
@@ -520,7 +528,7 @@ mod tests {
         assert_eq!(failed, 0);
         let e = store.list().iter().find(|e| e.title == "Embeds").cloned().unwrap();
         let text = std::fs::read_to_string(store.file_path(&e.id).unwrap()).unwrap();
-        let assets = fdl_core::library_paths::assets_in(&tmp.join("library"));
+        let assets = store.file_path(&e.id).unwrap().parent().unwrap().join("Embeds.assets");
         let doc = store.load(&e.id).unwrap();
         let pics: Vec<(std::path::PathBuf, Option<f32>)> = doc.blocks.iter().filter_map(|b| match &b.kind {
             BlockKind::Image { src, width, .. } => Some((std::path::PathBuf::from(src), *width)),
@@ -529,10 +537,8 @@ mod tests {
         assert_eq!(pics.iter().map(|p| p.1).collect::<Vec<_>>(), [None, Some(300.), None, None], "{text}");
         assert!(pics.iter().all(|(p, _)| p.starts_with(&assets) && p.is_file()), "{text}");
         assert!(text.contains("width=\"300\"") && text.trim_end().ends_with("![[Other]]") && !text.contains("![[red"), "{text}");
-        // Relative to the file, so the library can move: `.assets/…` beside it, or `../.assets/…` from a folder.
-        let rel = store.file_path(&e.id).unwrap().parent().unwrap().strip_prefix(tmp.join("library")).unwrap().components().count();
-        let up = "../".repeat(rel);
-        assert!(!text.contains(&*tmp.to_string_lossy()) && text.matches(&format!("({up}.assets/")).count() == 3 && text.contains(&format!("src=\"{up}.assets/")), "{text}");
+        // Relative to the file, so the library can move: in the page's own folder beside it.
+        assert!(!text.contains(&*tmp.to_string_lossy()) && text.matches("(Embeds.assets/").count() == 3 && text.contains("src=\"Embeds.assets/"), "{text}");
     }
 
     #[test]
@@ -856,7 +862,7 @@ mod tests {
         let texts: Vec<&str> = doc.blocks.iter().map(|b| b.text.text.as_str()).collect();
         assert_eq!(&texts[..2], ["标题", "见 另一篇，#读书。"]);
         let BlockKind::Image { src, .. } = &doc.blocks[2].kind else { panic!("{:?}", doc.blocks[2].kind) };
-        assert!(std::path::Path::new(src).is_file() && !src.contains("笔记本"), "{src}");
+        assert!(std::path::Path::new(src).is_file() && !std::path::Path::new(src).starts_with(&nb) && src.contains("页.assets"), "{src}");
         assert!(matches!(&doc.blocks[3].kind, BlockKind::Code { lang, .. } if lang == "SQL"), "{:?}", doc.blocks[3].kind);
     }
 

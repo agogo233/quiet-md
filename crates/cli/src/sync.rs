@@ -7,12 +7,12 @@ use std::path::Path;
 
 use fdl_core::api::sync::remote::Error;
 use fdl_core::api::sync::object_model::FileVersion;
-use fdl_core::api::sync::remote::cloud::api::Library;
-use fdl_core::api::sync::remote::cloud::deploy::{self, Options, Step, Storage};
+use fdl_core::api::sync::cloud::api::Library;
+use fdl_core::api::sync::cloud::deploy::{self, Options, Step, Storage};
 use fdl_core::api::util::app_url::Connection;
-use fdl_core::api::sync::remote::cloud::local::{self, Api, Home, Link, Run};
-use fdl_core::api::sync::remote::cloud::{api, signin};
-use fdl_core::api::sync::remote::cloud::status::{AccountState, CloudStatus, FolderSync, OwnServer, Phase, Reason, SyncState};
+use fdl_core::api::sync::cloud::local::{self, Api, Home, Link, Run};
+use fdl_core::api::sync::cloud::{api, signin};
+use fdl_core::api::sync::cloud::status::{AccountState, CloudStatus, FolderSync, OwnServer, Phase, Reason, SyncState};
 use fdl_core::api::library::top_folders::{TopFolderEntry, TopFolders};
 use serde_json::{Value, json};
 
@@ -160,7 +160,7 @@ fn reason(r: &Reason) -> String {
 }
 
 fn ago(ms: u64) -> String {
-    let s = fdl_core::api::sync::remote::cloud::now().saturating_sub(ms) / 1000;
+    let s = fdl_core::api::sync::cloud::now().saturating_sub(ms) / 1000;
     match s { 0..60 => "just now".into(), 60..3600 => format!("{} min ago", s / 60), 3600..86400 => format!("{} h ago", s / 3600), _ => format!("{} days ago", s / 86400) }
 }
 
@@ -387,7 +387,8 @@ pub fn sync(a: &Args, out: &mut String) -> R<()> {
         }
         // Which proxy sync goes through, and whether Quiet's server and Google's sign-in can be reached through it.
         "check" => {
-            use fdl_core::api::sync::remote::{Http, Request, UreqHttp, proxy};
+            use fdl_core::api::sync::proxy;
+            use fdl_core::api::sync::remote::{Http, Request, UreqHttp};
             let r = proxy::refresh().0;
             let from = match r.from { proxy::Source::Env => "the environment (HTTPS_PROXY / ALL_PROXY)", proxy::Source::Setting => "Settings › Sync", proxy::Source::Pac => "the system's automatic setup (PAC)", proxy::Source::Manual => "the system's proxy", proxy::Source::None => "none" };
             let probe = |url: String| {
@@ -492,7 +493,7 @@ pub fn sync(a: &Args, out: &mut String) -> R<()> {
                     let t = top(spec)?;
                     if home.load().link(&t.key).is_none() {
                         // Synced before (signed out since): `on` connects it to that cloud folder again, not a new one.
-                        let before = fdl_core::api::sync::remote::engine::State::load(&home.state_dir(&t.key)).is_ok_and(|s| !s.repo.is_empty());
+                        let before = fdl_core::api::sync::engine::State::load(&home.state_dir(&t.key)).is_ok_and(|s| !s.repo.is_empty());
                         let what = if before { "connects it to its cloud folder again" } else { "turns it on" };
                         return Err(fail("not_synced", format!("{} doesn't sync", name_of(&t.path))).hint(format!("`quiet sync on {spec}` {what}")))
                     }
@@ -577,7 +578,7 @@ pub fn sync(a: &Args, out: &mut String) -> R<()> {
                 None => home.load().folders.clone(),
             };
             let mut list = vec![];
-            for l in &links { for p in fdl_core::api::sync::remote::cloud::conflict::pending(&home.data, &l.key, &l.path) { list.push((name_of(&l.path), p)) } }
+            for l in &links { for p in fdl_core::api::sync::cloud::conflict::pending(&home.data, &l.key, &l.path) { list.push((name_of(&l.path), p)) } }
             if json_out {
                 let v: Vec<_> = list.iter().map(|(f, p)| json!({ "folder": f, "path": p.path, "device": p.device, "time": p.time, "places": p.places, "reverse": p.reverse, "outside": p.outside, "gone": p.gone })).collect();
                 *out += &format!("{}\n", serde_json::Value::Array(v));
@@ -591,7 +592,7 @@ pub fn sync(a: &Args, out: &mut String) -> R<()> {
             Ok(())
         }
         "resolve" => {
-            use fdl_core::api::sync::remote::cloud::conflict::{self, Pick};
+            use fdl_core::api::sync::cloud::conflict::{self, Pick};
             let (link, rel) = doc(&home, arg(1, "a document")?)?;
             let pick = match a.get("keep") {
                 Some("mine") => Pick::Mine, Some("theirs") => Pick::Theirs, Some("both") => Pick::Both,
@@ -627,7 +628,7 @@ pub fn sync(a: &Args, out: &mut String) -> R<()> {
             };
             if v.sha.is_none() { return Err(fail("bad_args", "that version is the file's removal").hint("pick an earlier one")) }
             let bytes = local::version(&run, &link.library, &v.commit, &rel).map_err(|e| noting(&home, e))?;
-            fdl_core::api::sync::remote::engine::Folder::write(&fdl_core::api::sync::remote::engine::Dir(link.path.clone()), &rel, &bytes).map_err(err)?;
+            fdl_core::api::sync::engine::Folder::write(&fdl_core::api::sync::engine::Dir(link.path.clone()), &rel, &bytes).map_err(err)?;
             let mut text = String::new();
             sync_one(&run, &link, &mut text)?;
             *out += &if json_out { format!("{}\n", json!({ "path": rel, "restored": v.commit })) } else { format!("{rel} is back as it was {} (from {}); the change went up as a new version\n", fmt_time(v.time), v.device_name) };
@@ -705,7 +706,7 @@ fn space(home: &Home, a: &Args, json_out: bool, out: &mut String) -> R<()> {
             let mut what = api::ClearHistory { paths: a.all("path").to_vec(), deleted: a.has("deleted"), internal: a.has("internal"), ..Default::default() };
             if let Some(o) = a.get("older-than") {
                 if !what.all() { return Err(fail("usage", "--older-than goes alone").hint("clear files' history in a second call")) }
-                what.before = Some(fdl_core::api::sync::remote::cloud::now().saturating_sub(age(o)?));
+                what.before = Some(fdl_core::api::sync::cloud::now().saturating_sub(age(o)?));
             }
             let before = sp.libraries.iter().find(|x| x.id == l.id).map_or(0, |x| x.history.bytes);
             let after = ap.clear(&l.id, &what).map_err(|e| noting(home, e))?;
@@ -820,7 +821,7 @@ fn clone(run: &Run, lib: &Library, dest: &Path, entries: Vec<TopFolderEntry>) ->
     std::fs::rename(run.home.state_dir(&temp), &state).map_err(|e| Error::Local(e.to_string()))?;
     let link = Link { key: key.clone(), ..link };
     run.home.update(|c| { c.folders.retain(|x| x.key != key); c.folders.push(link) })?;
-    run.home.set_last_state(&key, &SyncState::Synced { at: fdl_core::api::sync::remote::cloud::now() });
+    run.home.set_last_state(&key, &SyncState::Synced { at: fdl_core::api::sync::cloud::now() });
     Ok(key)
 }
 

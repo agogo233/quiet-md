@@ -5,11 +5,12 @@
 //!
 //! The pieces are built from plain data ([`CloudStatus`] and friends) and report what the person
 //! asked for as an [`Act`] through a handler, so the 组件库 panel draws every state from made-up
-//! data and the app routes the acts to [`super::Cloud`] and the window ([`Workspace::cloud_act`]).
+//! data and [`act`] does what they ask: sync's own work, and what the window does asked of it ([`super::Ask`]).
 //! Words follow §0.3: nothing about commits, pushes, branches or device ids — folders, this
 //! computer, the cloud.
 
-pub mod conflict;
+pub mod act;
+pub mod conflicts;
 pub mod e2ee;
 pub mod email;
 pub mod mobile;
@@ -277,7 +278,7 @@ pub fn reason(f: &FolderSync, r: &Reason, quota: Option<u64>) -> (String, Vec<Fi
                 [(p, _)] => crate::localized_format!("「{}」超过 1 GB，没有上传；其他文件照常同步。", "“{}” is larger than 1 GB and isn’t uploaded; everything else syncs.", file_name(p)),
                 _ => crate::localized_count!(files.len(), "{} 个文件超过 1 GB，没有上传；其他文件照常同步。", "{} file is larger than 1 GB and isn’t uploaded; everything else syncs.", "{} files are larger than 1 GB and aren’t uploaded; everything else syncs.", files.len()),
             },
-            files.first().filter(|_| crate::local_folders::can_reveal()).map(|(p, _)| fix(crate::local_folders::show_in_files(), Act::Reveal(key.clone(), p.clone()), false)).into_iter().collect(),
+            files.first().filter(|_| crate::local_files::can_reveal()).map(|(p, _)| fix(crate::local_files::show_in_files(), Act::Reveal(key.clone(), p.clone()), false)).into_iter().collect(),
         ),
         Reason::BadNames { files } => (
             match files.as_slice() {

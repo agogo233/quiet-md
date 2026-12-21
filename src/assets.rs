@@ -43,6 +43,27 @@ pub fn set_late(bundle: Vec<u8>) -> bool {
     LATE.set(out).is_ok()
 }
 
+/// A file the web build fetches after the first frame, shared by whoever waits for it.
+#[cfg(target_family = "wasm")]
+pub type Late = futures::future::Shared<futures::future::LocalBoxFuture<'static, Result<(), String>>>;
+#[cfg(target_family = "wasm")]
+thread_local! { static LATE_BIN: std::cell::RefCell<Option<Late>> = const { std::cell::RefCell::new(None) }; }
+
+/// `assets-late.bin` (build.rs `LATE`: boards' and math's fonts, cover pictures, the guides' pictures),
+/// fetched once and taken in (`set_late`), after the first frame.
+#[cfg(target_family = "wasm")]
+pub fn late_assets() -> Late {
+    use futures::FutureExt as _;
+    LATE_BIN.with(|l| l.borrow_mut().get_or_insert_with(|| async {
+        let url = crate::platform::asset_url("assets-late.bin");
+        if set_late(crate::platform::fetch(&url).await?) { Ok(()) } else { Err(format!("{url}: malformed")) }
+    }.boxed_local().shared()).clone())
+}
+
+/// Whether `assets-late.bin` came (fetched now if nothing asked for it yet).
+#[cfg(target_family = "wasm")]
+pub async fn late_ready() -> bool { late_assets().await.is_ok() }
+
 /// What `guides.bin` says of the guides' pictures (build.rs `guides_bundle`): each by its path
 /// from the library's top, with its pixel size when it is a picture.
 #[cfg(target_family = "wasm")]

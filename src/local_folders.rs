@@ -8,21 +8,6 @@ use crate::l10n::tr;
 use gpui::*;
 use std::path::PathBuf;
 
-/// Whether this system can show a file where it lives: not the browser (files in memory), not
-/// Android (the app's files are its own; no file manager sees them).
-pub(crate) fn can_reveal() -> bool { !cfg!(any(target_family = "wasm", target_os = "android")) }
-
-/// "在访达中显示", in the system's words.
-pub(crate) fn show_in_files() -> &'static str {
-    if cfg!(target_os = "ios") { tr("在“文件”中打开", "Open in Files") } else if cfg!(target_os = "macos") { tr("在访达中显示", "Show in Finder") } else if cfg!(target_os = "windows") { tr("在文件资源管理器中显示", "Show in File Explorer") } else { tr("在文件管理器中显示", "Show in File Manager") }
-}
-
-/// The dialog for a library that couldn't be made at `at` (#660).
-pub(crate) fn library_failed(at: PathBuf, err: &anyhow::Error) -> crate::app::Confirm {
-    let denied = err.chain().any(|e| e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied));
-    crate::app::Confirm::LibraryFailed { at, why: crate::l10n::diagnostic(&format!("{err:#}")), denied }
-}
-
 /// Folders to open: the system open panel, or a scripted answer.
 pub(crate) fn pick(cx: &mut App) -> impl std::future::Future<Output = Option<Vec<PathBuf>>> + use<> {
     let picked = crate::devtools::take_pick();
@@ -34,6 +19,10 @@ pub(crate) fn pick(cx: &mut App) -> impl std::future::Future<Output = Option<Vec
         }
     }
 }
+
+/// 添加文件夹…, as this build adds one: where it makes a folder instead (the web: `new_folder_dialog`), and
+/// on Android, where a picked folder is copied into the app (no lasting access to the folder itself, #740).
+pub(crate) fn add_folder_label() -> &'static str { if cfg!(target_family = "wasm") { tr("新建文件夹…", "New Folder…") } else if cfg!(target_os = "android") { tr("导入文件夹副本…", "Import a folder copy…") } else { tr("添加文件夹…", "Add folder…") } }
 
 #[cfg(test)]
 mod tests {

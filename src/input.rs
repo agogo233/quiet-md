@@ -1,8 +1,8 @@
 //! Single-line text field used for search, link URLs and the code language
 //! picker. Rendering reuses the editor's rich text element.
 
-use crate::editor::core::{next_word, prev_word};
-use crate::editor::text::{LayoutCache, RichTextElement, TextSpec};
+use fdl_core::editor::core::{next_word, prev_word};
+use crate::rich_text::text::{LayoutCache, RichTextElement, TextSpec};
 use crate::model::{Align, BlockId, RichText};
 use crate::theme::Theme;
 use gpui::prelude::FluentBuilder;
@@ -63,29 +63,14 @@ pub fn bind_keys(cx: &mut App) {
         // the field's own typing, as any native field (飞书's cell editor too); `undo`
         KeyBinding::new("cmd-z", Undo, c),
         KeyBinding::new("cmd-shift-z", Redo, c),
+        // a PC's Ctrl+Y as well, as GPUI Kit's fields have it
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new("ctrl-y", Redo, c),
     ]);
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextFieldEvent {
-    Changed,
-    Submit,
-    /// Shift+Enter (查找: previous match).
-    ShiftSubmit,
-    /// ⌘Enter (Ctrl+Enter): 搜索 opens the result in a new tab.
-    SecondarySubmit,
-    Cancel,
-    Up,
-    Down,
-    /// Backspace with nothing to delete (an image caption selects its block).
-    BackspaceEmpty,
-    /// Left with a caret at the start / Right with a caret at the end.
-    LeftEdge,
-    RightEdge,
-    /// Tab / Shift+Tab when `tab_events` is set (moving between fields).
-    Tab,
-    ShiftTab,
-}
+/// What a field tells its form (`design::input`, where it lives: the inputs share it).
+pub use crate::design::input::TextFieldEvent;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(u64::MAX - 1_000_000);
 
@@ -109,13 +94,13 @@ pub struct TextField {
     pub multiline: bool,
     pub mono: bool,
     /// Fonts by run (`TextSpec::font_runs`).
-    pub font_runs: Option<crate::editor::text::FontRuns>,
+    pub font_runs: Option<crate::rich_text::text::FontRuns>,
     /// A family of its own instead of the UI's (a table's cell: the text where the cell draws it).
     pub font: Option<&'static str>,
     /// Lines' ascent and descent (`TextSpec::metrics`).
     pub metrics: Option<(f32, f32)>,
     /// Where rows break (`TextSpec::breaks`).
-    pub breaks: Option<crate::editor::text::Breaks>,
+    pub breaks: Option<crate::rich_text::text::Breaks>,
     /// `TextSpec::shift`.
     pub shift: Point<Pixels>,
     /// Longest text in chars (longer input is cut off).
@@ -134,6 +119,8 @@ pub struct TextField {
     /// Draw no caret even when focused (a field that takes keys before it
     /// looks focused, like the emoji search).
     pub hide_caret: bool,
+    /// 平滑光标 (#806): the caret on its way, as the page's (caret_glide.rs).
+    glide: crate::rich_text::caret_glide::CaretGlide,
     selecting: bool,
     /// Typing hides the mouse pointer until it moves (see the editor's).
     pointer_hidden: bool,
@@ -228,6 +215,7 @@ impl TextField {
             tab_events: false,
             shift_newline: false,
             hide_caret: false,
+            glide: Default::default(),
             selecting: false,
             pointer_hidden: false,
             scroll: Rc::new(Cell::new(px(0.))),
@@ -238,8 +226,6 @@ impl TextField {
             bounds: Rc::new(Cell::new(None)),
         }
     }
-
-    pub fn placeholder(&self) -> &SharedString { &self.placeholder }
 
     pub fn set_placeholder(&mut self, s: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.placeholder = s.into();
@@ -624,8 +610,8 @@ impl TextField {
 
     /// What the touch menu offers: nothing to cut or copy at a caret or in a secret, nothing to pick
     /// out in an empty field.
-    fn menu_items(&self) -> &'static [crate::editor::touch::Item] {
-        use crate::editor::touch::Item::*;
+    fn menu_items(&self) -> &'static [crate::rich_text::edit_menu::Item] {
+        use crate::rich_text::edit_menu::Item::*;
         match (self.sel.is_empty(), self.text.is_empty(), self.masked) {
             (true, true, _) => &[Paste],
             (true, false, true) => &[Paste, SelectAll],
@@ -635,8 +621,8 @@ impl TextField {
         }
     }
 
-    fn menu_act(&mut self, it: crate::editor::touch::Item, window: &mut Window, cx: &mut Context<Self>) {
-        use crate::editor::touch::Item;
+    fn menu_act(&mut self, it: crate::rich_text::edit_menu::Item, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::rich_text::edit_menu::Item;
         self.touch_menu = false;
         match it {
             Item::Cut => self.cut(&Cut, window, cx),
@@ -654,7 +640,7 @@ impl TextField {
     fn show_system_menu(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         let Some(b) = self.bounds.get() else { return false };
         let items = self.menu_items();
-        let list = items.iter().map(|&it| EditMenuItem { label: it.label().into(), paste: it == crate::editor::touch::Item::Paste }).collect();
+        let list = items.iter().map(|&it| EditMenuItem { label: it.label().into(), paste: it == crate::rich_text::edit_menu::Item::Paste }).collect();
         let this = cx.entity().downgrade();
         self.system_menu = window.show_edit_menu(point(b.center().x, b.top()), list, move |i, window, cx| {
             this.update(cx, |f, cx| match i { Some(i) => f.menu_act(items[i], window, cx), None => { f.touch_menu = false; cx.notify() } }).ok();
@@ -674,7 +660,7 @@ impl TextField {
                 cx.listener(move |f: &mut TextField, _: &MouseDownEvent, window, cx| { cx.stop_propagation(); f.menu_act(it, window, cx) }),
             ));
         }
-        Some(deferred(anchored().position(point(b.left(), b.top() - px(14.))).anchor(Anchor::BottomLeft).snap_to_window_with_margin(crate::design::menu::margin()).child(tb)).with_priority(2).into_any_element())
+        Some(deferred(anchored().position(point(b.left(), b.top() - px(14.))).anchor(Anchor::BottomLeft).snap_to_window_with_margin(crate::design::menu::margin()).child(tb)).with_priority(crate::design::layer::MENU).into_any_element())
     }
 
     fn on_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -700,18 +686,7 @@ impl TextField {
 // window. Every offset from outside is clamped first: a slice past the end panics inside the window
 // procedure, which can't unwind, and the app is gone (#505).
 
-pub(crate) fn to16(s: &str, o: usize) -> usize { s[..s.floor_char_boundary(o)].encode_utf16().count() }
-
-pub(crate) fn from16(s: &str, o16: usize) -> usize {
-    let mut n = 0;
-    for (i, ch) in s.char_indices() {
-        if n >= o16 {
-            return i;
-        }
-        n += ch.len_utf16();
-    }
-    s.len()
-}
+pub(crate) use crate::design::input::{from16, to16};
 
 fn range8(s: &str, r: &Range<usize>) -> Range<usize> {
     let e = from16(s, r.end);
@@ -744,8 +719,8 @@ fn compose(text: &mut String, sel: &Range<usize>, marked: Option<Range<usize>>, 
 
 impl EntityInputHandler for TextField {
     // a digits-only field (a sign-in code) asks a phone for its number keyboard, an email field for its email one
-    fn text_input_configuration(&mut self, _: &mut Window, _: &mut Context<Self>) -> TextInputConfiguration {
-        TextInputConfiguration { numeric: self.digits, email: self.email, ..Default::default() }
+    fn keyboard_kind(&mut self, _: &mut Window, _: &mut Context<Self>) -> gpui::KeyboardKind {
+        if self.digits { gpui::KeyboardKind::Number } else if self.email { gpui::KeyboardKind::Email } else { gpui::KeyboardKind::Text }
     }
 
     fn text_for_range(
@@ -826,6 +801,7 @@ impl EntityInputHandler for TextField {
 impl Render for TextField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus.is_focused(window);
+        self.glide.frame();
         // the `design::Field` it sits in rings while it has the focus
         crate::design::field::note_input(&self.focus);
         let mut spec = TextSpec::body();
@@ -853,9 +829,11 @@ impl Render for TextField {
             caret_row_end: false,
             fit_content: false,
             inert: false,
-            glide: None,
+            glide: (focused && !self.hide_caret && !self.masked && crate::prefs::smooth_caret()).then(|| self.glide.clone()),
             marked: if self.masked { None } else { self.marked8() },
             cache: self.cache.clone(),
+            secondary: Vec::new(),
+            secondary_ends: Vec::new(),
             show_caret: focused && !self.hide_caret && self.sel.is_empty(),
             block_caret: false,
             line_select: false,
@@ -962,7 +940,7 @@ impl Render for TextField {
 fn line_rtl_at(text: &str, offset: usize) -> bool {
     let o = offset.min(text.len());
     let start = text[..o].rfind('\n').map_or(0, |i| i + 1);
-    crate::editor::bidi::rtl_line(text[start..].split('\n').next().unwrap_or(""))
+    crate::bidi::rtl_line(text[start..].split('\n').next().unwrap_or(""))
 }
 
 /// Where ⌥⌫ (back) or ⌥⌦ (forward) from `cursor` deletes to.
@@ -981,6 +959,22 @@ fn move_h_offset(text: &str, sel: &Range<usize>, cursor: usize, forward: bool, w
         (true, true) => next_word(text, cursor),
         (false, true) => prev_word(text, cursor),
     }
+}
+
+thread_local! {
+    /// The component gallery drawing 浅深对照's second copy (`gallery`): an input draws in one
+    /// place only, so there `text_in` shows its text, drawn as given.
+    pub(crate) static MIRROR: std::cell::Cell<Option<fn(&str) -> Div>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether `e` has the keyboard.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn typing(e: &Entity<TextField>, window: &Window, cx: &App) -> bool { MIRROR.with(|m| m.get()).is_none() && e.read(cx).is_focused(window) }
+/// The text input `e` in `base` (a `Field` or `Textarea`): clicking the box types in it.
+pub(crate) fn text_in<B: ParentElement + InteractiveElement + Styled>(e: &Entity<TextField>, base: B, cx: &App) -> B {
+    if let Some(t) = MIRROR.with(|m| m.get()) { return base.child(t(&e.read(cx).text)); }
+    let h = e.read(cx).focus_handle(cx);
+    base.cursor_text().on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&h, cx)).child(div().flex_1().min_w_0().overflow_hidden().child(e.clone()))
 }
 
 #[cfg(test)]

@@ -101,7 +101,7 @@
 - 已知限制：CLI 和应用在同一个 2 秒窗口里各自改列表，后写的一方会覆盖先写的一方（应用没有合并文件里的改动）。
 
 **`quiet open`**
-- `quiet open DOC[#REF]`：CLI 先在磁盘上解析文档和块（REF 和 `read` 的一样：`#3~k7f2`、`#2.1`、标题文字），把块换成带指纹的位置 ref，拼成 `quietmd://open?top=<key>&doc=<id>&block=%233~k7f2`，交给系统打开（macOS `open`，Windows `rundll32 url.dll,FileProtocolHandler`（`start` 是 cmd 内建命令，链接里的 `&` 会被当成命令分隔符），Linux `xdg-open`）；应用没开就会被启动。`--dry-run` 只打印链接。默认不抢焦点（用户 2026-12-18：Agent 打开文档时用户可能正在别的应用里打字）：链接带 `bg=1`（`fdl_core::app_url::BACKGROUND`），macOS 用 `open -g` 启动；应用收到这种链接不激活、不提窗口（`local_files::nudge`：macOS 的 Dock 图标跳一下，Windows 任务栏按钮闪），为它启动时新窗口不拿键盘（Windows `SW_SHOWNOACTIVATE`），也不调 `activate`。Linux 上窗口焦点由窗口管理器决定，应用不主动要焦点。`--focus` 去掉 `bg=1`，照旧切到前台。MCP 的 `open_in_quiet` 同理，`focus: true` 时才切到前台。
+- `quiet open DOC[#REF]`：CLI 先在磁盘上解析文档和块（REF 和 `read` 的一样：`#3~k7f2`、`#2.1`、标题文字），把块换成带指纹的位置 ref，拼成 `quietmd://open?top=<key>&doc=<id>&block=%233~k7f2`，交给系统打开（macOS `open`，Windows `rundll32 url.dll,FileProtocolHandler`（`start` 是 cmd 内建命令，链接里的 `&` 会被当成命令分隔符），Linux `xdg-open`）；应用没开就会被启动。`--dry-run` 只打印链接。默认不抢焦点（用户 2026-12-18：Agent 打开文档时用户可能正在别的应用里打字）：链接带 `bg=1`（`fdl_core::app_url::BACKGROUND`），macOS 用 `open -g` 启动；应用收到这种链接不激活、不拿键盘，按 设置 › Agent › 打开文档时显示在（`show_aside`，用户 2026-12-18 补充：要看得见）把窗口放到用户没在用的那块屏（避开鼠标和前台窗口所在的屏；只有一块屏就在这块；已经在空闲屏上就不动）并提到前面：macOS `orderFrontRegardless` 加一次性的 moveToActiveSpace，不 makeKey；Windows `SW_SHOWNOACTIVATE` 加 `SetWindowPos(HWND_TOP, SWP_NOACTIVATE)`；「只在后台切换」一档只切文档。同时 macOS 的 Dock 图标跳一下，Windows 任务栏按钮闪，为它启动时新窗口不拿键盘（Windows `SW_SHOWNOACTIVATE`），也不调 `activate`。Linux 上窗口焦点由窗口管理器决定，应用不主动要焦点。`--focus` 去掉 `bg=1`，照旧切到前台。MCP 的 `open_in_quiet` 同理，`focus: true` 时才切到前台。
 - `quiet open --folder FOLDER`：`quietmd://open?top=<key>&folder=<id>`，打开文件夹页；只给顶层文件夹时打开它自己的页（`quiet open 工作` 不是文档时也按文件夹处理）。`quiet open --trash`：`quietmd://open?view=trash`。`quiet new … --open` 写完后打开新文档。
 - `--library DIR` 时，那个文件夹要在应用的列表里（按路径找应用用的 key），否则报 `not_open`。
 - 测试设 `QUIET_MD_OPEN_LOG=<文件>`：链接追加写进这个文件，不交给系统（各平台一样）。
@@ -188,6 +188,8 @@
 | 设置 › 编辑 | 退格回到标题、中英空格、Markdown 快捷输入、自动配对、智能标点、插入菜单、Vim、快捷新建、代码块自动换行和缩进、页码、粘贴方式、平滑光标、打字机和段落聚焦、图片宽度和对齐、评论栏、拼写和语法 | `quiet settings` 显示，`--set KEY=VALUE` 修改（写应用的 preferences.json，应用回到前台时读到） | 有 |
 | 设置 › 同步 | 迁移旧版布局 | — | 只属于界面（要用户在应用里同意；CLI 打开旧布局时照样能读写） |
 | 设置 › 同步 | 登录、退出、设备列表、文件夹同步开关、立即同步、云端文件夹、版本历史、导出 | `quiet sync login\|logout\|devices\|status\|on\|off\|now\|list-remote\|clone\|history\|restore\|export` | 有 |
+| 设置 › 同步 › 飞书 | 连接飞书（扫码注册个人应用 / 自带应用）、断开、同步列表和状态、添加同步（含预览和损失清单）、立即同步、断开同步 | `quiet feishu login [--lark] [--app ID]\|logout\|whoami\|status\|spaces\|tree PLACE\|link FOLDER PLACE… [--dry-run]\|unlink\|sync [--all] [--watch]` | 有（账号和钥匙串与桌面共用 `remote::feishu::local`，连接存在顶层文件夹的 `_root`，页面走 `feishu_pages::StorePages`） |
+| 新建菜单 / 文档的 ⋯ | 从飞书链接新建、在飞书中打开 | `quiet feishu pull URL [FOLDER]`、`quiet feishu open DOC` | 有 |
 | 设置 › 关于 | 导入最新的开始指南 | `quiet guide import` | 有 |
 | 设置 › 其他 | 语言、主题、字体、动画、快捷键 | — | 只属于界面 |
 | 文件操作撤销 | ⌘Z 撤销移动、删除 | `--dry-run`、`untrash`、`history`/`restore` | 只属于界面（撤销栈在窗口里） |

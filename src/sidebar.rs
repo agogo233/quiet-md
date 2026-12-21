@@ -44,7 +44,7 @@ pub(crate) const ROW_H: f32 = if crate::design::touch() { 44. } else { 30. };
 pub(crate) const INDENT: f32 = 14.;
 
 pub(crate) const DOC_ROW_H: f32 = ROW_H;
-pub(crate) const ROW_R: f32 = 9.;
+pub(crate) const ROW_R: f32 = crate::design::radius::ROW;
 pub(crate) const ROW_GAP: f32 = crate::design::G.sidebar_gap;
 pub(crate) const ROW_ICON: f32 = if crate::design::touch() { 22. } else { 18. };
 pub(crate) const GROUP_GAP: f32 = 16.;

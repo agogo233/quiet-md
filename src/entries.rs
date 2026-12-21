@@ -13,6 +13,7 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 static GEN: AtomicU64 = AtomicU64::new(1);
 fn next() -> u64 { GEN.fetch_add(1, Ordering::Relaxed) }
 
+#[derive(Clone)]
 pub struct Entries { list: Arc<Vec<Entry>>, generation: u64 }
 
 impl Default for Entries { fn default() -> Self { Entries { list: Arc::default(), generation: next() } } }
@@ -104,6 +105,15 @@ pub fn path_line(parts: &[String]) -> String {
     }
     if tail.len() == parts.len() - 1 { return full }
     format!("{first} › … › {}", tail.join(" › "))
+}
+
+/// The folders whose row shows another title or icon than their 正文 (`Entry::note`): each one's
+/// place in `entries` and the 正文's title and icon, for `sync_note_rows`.
+pub fn note_faces(entries: &[Entry]) -> Vec<(usize, String, Option<String>)> {
+    let notes: std::collections::HashMap<&str, usize> = entries.iter().enumerate().filter_map(|(i, e)| Some((e.note.as_deref()?, i))).collect();
+    if notes.is_empty() { return vec![]; }
+    entries.iter().filter_map(|e| notes.get(e.id.as_str()).map(|&f| (f, e))).filter(|(f, e)| entries[*f].title != e.title || entries[*f].icon != e.icon)
+        .map(|(f, e)| (f, e.title.clone(), e.icon.clone())).collect()
 }
 
 #[cfg(test)]

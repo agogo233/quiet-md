@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use fdl_core::api::sync::git_export::{self, Options, Source};
 use fdl_core::api::sync::git_push::Pushed;
 use fdl_core::api::sync::mirror;
-use fdl_core::api::sync::remote::cloud::history::CloudHistory;
-use fdl_core::api::sync::remote::cloud::local::{self, Home};
+use fdl_core::api::sync::cloud::history::CloudHistory;
+use fdl_core::api::sync::cloud::local::{self, Home};
 use fdl_core::api::sync::remote::{Gh, GhStatus};
 use fdl_core::api::library::top_folders::TopFolders;
 use serde_json::{Value, json};
@@ -211,7 +211,7 @@ pub fn export_git(a: &Args, out: &mut String) -> R<()> {
 use fdl_core::api::sync::file_diff::{FileDiff, Status};
 use fdl_core::api::sync::git_export::Commit;
 use fdl_core::api::sync::history_ops::{self as ops, Hist, Problem, Undo, under};
-use fdl_core::api::sync::remote::cloud::local::Link;
+use fdl_core::api::sync::cloud::local::Link;
 
 /// history_ops' error as the CLI says it: its code and hint, else an I/O failure.
 fn said(e: anyhow::Error) -> crate::fail::Fail {

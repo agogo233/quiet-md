@@ -1,5 +1,10 @@
 use gpui::*;
 
+/// What a global shortcut does, by its id (1 a new note, 2 the last one, 3 the app shown or hidden),
+/// as the window's side says when it installs them (`app::quick_note::install`).
+#[cfg(target_os = "macos")]
+pub(crate) static PRESSED: std::sync::OnceLock<fn(u32, &mut App)> = std::sync::OnceLock::new();
+
 actions!(quick_note, [QuickNew]);
 
 #[cfg(target_os = "macos")]
@@ -66,7 +71,7 @@ pub(crate) mod hotkey {
         if release || repeated { return 0; }
         APP.with(|app| {
             if let Some(cx) = app.borrow().clone() {
-                cx.foreground_executor().clone().spawn(async move { cx.update(|cx| match id.id { 2 => crate::app::quick_note::open_last(cx), 3 => crate::app::quick_note::toggle_app(cx), _ => crate::app::quick_note::open(cx) }); }).detach();
+                cx.foreground_executor().clone().spawn(async move { cx.update(|cx| if let Some(pressed) = PRESSED.get() { pressed(id.id, cx) }); }).detach();
             }
         });
         0

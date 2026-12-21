@@ -369,7 +369,7 @@ fn mouse_up_inner(v: &mut TableView, window: &mut Window, cx: &mut Context<Table
                 // from where it was let go to its place (a left in the list's own coordinates)
                 let at = shown.iter().position(|f| *f == field).map(|d| if to > d { to - 1 } else { to }).unwrap_or(0);
                 let ghost = x - f32::from(v.body.get().origin.x) - off + if at >= view.opts.frozen { v.scroll.x } else { 0. };
-                v.slide.borrow_mut().cols.insert(field, crate::sidebar_drag::Spring::new([ghost]));
+                v.slide.borrow_mut().cols.insert(field, crate::design::motion::Spring::new([ghost]));
                 let all: Vec<FieldId> = t.ordered_fields(view).iter().map(|f| f.id).collect();
                 // before which field (of all, hidden ones too) the dragged one lands
                 let before = shown.get(to).copied();
@@ -396,7 +396,7 @@ fn mouse_up_inner(v: &mut TableView, window: &mut Window, cx: &mut Context<Table
                 let mut placed: Vec<(usize, RecId)> = ids.iter().filter_map(|r| v.order.get(r).map(|p| (*p, *r))).collect();
                 placed.sort();
                 let mut y = first;
-                for (p, r) in placed { fx.rows.insert(r, crate::sidebar_drag::Spring::new([y])); y += v.row_of.get(p).copied().filter(|r| *r != usize::MAX).map_or(0., |ri| v.row_h_at(ri)); }
+                for (p, r) in placed { fx.rows.insert(r, crate::design::motion::Spring::new([y])); y += v.row_of.get(p).copied().filter(|r| *r != usize::MAX).map_or(0., |ri| v.row_h_at(ri)); }
             }
             let target = {
                 let st = v.state.read(cx);
@@ -433,7 +433,7 @@ pub(crate) fn render(v: &TableView, base: &Base, t: &Table, view: &View, window:
     };
     // columns making room slide on springs (the rows'), each cell of theirs `col_dx` off its place
     let mut fx = v.slide.borrow_mut();
-    let now = web_time::Instant::now();
+    let now = crate::design::motion::now();
     let dt = fx.last.replace(now).map_or(1. / 120., |l| now.duration_since(l).as_secs_f32().min(0.032));
     let mut sliding = false;
     let mut col_dx = vec![0f32; cols.ids.len()];
@@ -442,7 +442,7 @@ pub(crate) fn render(v: &TableView, base: &Base, t: &Table, view: &View, window:
         let target = cols.x[c];
         let s = match fx.cols.get_mut(fid) {
             Some(s) => s,
-            None if dragged_col.is_some() => fx.cols.entry(*fid).or_insert(crate::sidebar_drag::Spring::new([was_x.get(fid).copied().unwrap_or(target)])),
+            None if dragged_col.is_some() => fx.cols.entry(*fid).or_insert(crate::design::motion::Spring::new([was_x.get(fid).copied().unwrap_or(target)])),
             None => continue,
         };
         s.target = [target];
@@ -631,7 +631,7 @@ pub(crate) fn render(v: &TableView, base: &Base, t: &Table, view: &View, window:
     match &lift {
         Some((_, _, to, _, lifted_tops, rest_tops)) => {
             let y = rest_tops[(*to).min(rest_tops.len() - 1)];
-            let gap = fx.gap.get_or_insert_with(|| crate::sidebar_drag::Spring::new([y]));
+            let gap = fx.gap.get_or_insert_with(|| crate::design::motion::Spring::new([y]));
             gap.target = [y];
             sliding |= gap.step(dt);
             let gap_top = gap.p[0] - sy;
@@ -658,7 +658,7 @@ pub(crate) fn render(v: &TableView, base: &Base, t: &Table, view: &View, window:
                 let s = match fx.rows.get_mut(&rid) {
                     Some(s) => s,
                     // in sight before or after: on a spring from where it was; else straight to its place
-                    None if near(target) || near(v.tops[ri]) => fx.rows.entry(rid).or_insert(crate::sidebar_drag::Spring::new([if near(v.tops[ri]) { v.tops[ri] } else { target }])),
+                    None if near(target) || near(v.tops[ri]) => fx.rows.entry(rid).or_insert(crate::design::motion::Spring::new([if near(v.tops[ri]) { v.tops[ri] } else { target }])),
                     None => continue,
                 };
                 s.target = [target];
@@ -740,7 +740,7 @@ pub(crate) fn render(v: &TableView, base: &Base, t: &Table, view: &View, window:
                         .when(link.is_some(), |d| { use crate::ui::TipExt; d.tip("打开链接", Some(crate::shortcuts::keys(crate::l10n::text("⌘ + 点击")))) })
                         .when_some(cut.filter(|_| link.is_none()), |d, cut| crate::ui::tip_cut_text(d, match r.get(f.id) { Value::Text(s) | Value::Error(s) => s.clone(), v => field::display_in(base, f, v) }.into(), move || cut.get()))
                         .on_mouse_down(MouseButton::Left, cx.listener(move |v, ev: &MouseDownEvent, window, cx| {
-                            if crate::shortcuts::secondary(&ev.modifiers) && let Some(url) = &link { if !crate::editor::follow_link(cx, url) { cx.emit(super::TableEvent::Toast(crate::editor::link_not_opened())); } return; }
+                            if crate::shortcuts::secondary(&ev.modifiers) && let Some(url) = &link { if !crate::urls::follow(cx, url) { cx.emit(super::TableEvent::Toast(crate::urls::not_opened())); } return; }
                             if v.editing == Some(id) { return; }
                             v.commit_edit(true, window, cx);
                             window.focus(&v.focus, cx);
@@ -921,7 +921,7 @@ fn group_row(v: &TableView, t: &Table, g: &query::Group, top: f32, frozen_w: f32
         (Value::Select(ids), Some(f)) if !ids.is_empty() => div().flex().items_center().gap(px(4.))
             .children(ids.iter().filter_map(|id| f.option(*id)).map(|o| if f.ty == FieldType::Person { person(&o.name, o.color).into_any_element() } else { tag(&o.name, o.color).into_any_element() })).into_any_element(),
         _ if g.label.is_empty() => div().text_color(Theme::text_placeholder()).child(crate::l10n::label("空")).into_any_element(),
-        _ => div().text_color(Theme::text()).child(ui_text(g.label.clone())).into_any_element(),
+        _ => div().text_color(Theme::text()).child(ui_text(cell::one_line(&g.label))).into_any_element(),
     };
     let group = g.clone();
     let _ = v;

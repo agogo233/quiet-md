@@ -20,7 +20,7 @@ mod fields;
 mod grid;
 mod keys;
 mod menus;
-mod notes;
+pub(crate) mod notes;
 mod pages_ask;
 mod panels;
 mod record;
@@ -32,7 +32,7 @@ pub use fdl_core::table::*;
 pub fn blank_base() -> Base { Base::blank_named(field::now(), crate::l10n::text("未命名数据库"), crate::l10n::text("文本")) }
 pub use fdl_core::table::View;
 /// 记录详情's open notes, one document with the windows showing them as pages (#488).
-pub(crate) use notes::{editors as note_editors, save as save_notes};
+pub(crate) use notes::save as save_notes;
 pub(crate) use menus::ask_pick;
 
 use crate::input::{TextField, TextFieldEvent};
@@ -503,7 +503,7 @@ pub(crate) enum Rename { Table(TableId), Field(FieldId) }
 
 /// `TableView::slide`: the springs, and the last frame's time for their step.
 #[derive(Default)]
-pub(crate) struct SlideFx { pub rows: HashMap<RecId, crate::sidebar_drag::Spring<1>>, pub cols: HashMap<FieldId, crate::sidebar_drag::Spring<1>>, pub gap: Option<crate::sidebar_drag::Spring<1>>, pub last: Option<web_time::Instant> }
+pub(crate) struct SlideFx { pub rows: HashMap<RecId, crate::design::motion::Spring<1>>, pub cols: HashMap<FieldId, crate::design::motion::Spring<1>>, pub gap: Option<crate::design::motion::Spring<1>>, pub last: Option<web_time::Instant> }
 
 pub struct TableView {
     pub state: Entity<BaseState>,

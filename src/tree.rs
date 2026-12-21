@@ -1,10 +1,8 @@
 //! 我的文档 as a page tree: parent links kept in the
-//! index, the sidebar's expand state, 新建子页面, 移动到 and its dialog, and
+//! index, the sidebar's expand state, 新建子页面, 移动到 (its dialog: `move_dialog`), and
 //! the ancestor chain used by the header breadcrumbs.
 
-use crate::input::TextField;
 use crate::store::Entry;
-use gpui::*;
 use std::collections::{HashMap, HashSet};
 
 /// Children of every page, keyed by parent (`None`: the top level, in list
@@ -24,15 +22,15 @@ impl<'a> Tree<'a> {
 
     /// 我的文档 ordered by the page list's setting (`order`), or — when it is
     /// not given — by the arrangement the user dragged into place.
-    pub fn with_order(entries: &'a [Entry], order: Option<crate::folder_page::Order>) -> Self {
+    pub fn with_order(entries: &'a [Entry], order: Option<crate::page_order::Order>) -> Self {
         Self::with_overrides(entries, order, None)
     }
 
     /// `with_order`, with 文件夹级排序: what is under a folder that set its own sort —
     /// or under a folder inside one that did — sorts by that nearest folder's field and
-    /// direction. The top level and folders following the global setting sort by
-    /// `order` (and `None`: the hand order, under which overrides are not used).
-    pub fn with_overrides(entries: &'a [Entry], order: Option<crate::folder_page::Order>, overrides: Option<&crate::folder_page::FolderSorts>) -> Self {
+    /// direction, 手动排序 global or not. The top level and folders following the global
+    /// setting sort by `order` (`None`: the hand order, under which overrides are not used).
+    pub fn with_overrides(entries: &'a [Entry], order: Option<crate::page_order::Order>, overrides: Option<&crate::page_order::FolderSorts>) -> Self {
         // Only folders take children. Every step over all entries is one lookup in
         // this small table, not a set of every id: the tree is rebuilt each frame
         // the sidebar draws, and a vault of 15,000 notes made that 5 ms a frame.
@@ -74,8 +72,8 @@ impl<'a> Tree<'a> {
         };
         // Each folder's order: its nearest folder that set one (the parent chain goes
         // through documents too, so a folder deep inside a set folder still follows it).
-        let resolved: Option<Vec<Option<crate::folder_page::Order>>> = order
-            .filter(|o| o.field != crate::folder_page::PageSort::Manual && overrides.is_some_and(|ov| !ov.is_empty()))
+        let resolved: Option<Vec<Option<crate::page_order::Order>>> = order
+            .filter(|_| overrides.is_some_and(|ov| !ov.is_empty()))
             .map(|base| {
                 let up: HashMap<&str, &str> = entries.iter().filter_map(|e| Some((e.id.as_str(), e.meta.parent.as_deref()?))).collect();
                 fids.iter().map(|id| {
@@ -84,7 +82,7 @@ impl<'a> Tree<'a> {
                     for _ in 0..4096 {
                         let f = cur?;
                         if let Some(s) = overrides.and_then(|ov| ov.get(f)) {
-                            return Some(crate::folder_page::Order { field: s.field, dir: s.dir, folders_first: base.folders_first });
+                            return Some(crate::page_order::Order { field: s.field, dir: s.dir, folders_first: base.folders_first });
                         }
                         cur = up.get(f).copied().filter(|p| *p != f);
                     }
@@ -162,15 +160,6 @@ impl<'a> Tree<'a> {
 }
 
 /// What a sidebar row or a folder page's card shows of `e`: its links, reminders and body stay behind.
-/// The folders whose row shows another title or icon than their 正文 (`Entry::note`): each one's
-/// place in `entries` and the 正文's title and icon, for `sync_note_rows`.
-pub(crate) fn note_faces(entries: &[Entry]) -> Vec<(usize, String, Option<String>)> {
-    let notes: HashMap<&str, usize> = entries.iter().enumerate().filter_map(|(i, e)| Some((e.note.as_deref()?, i))).collect();
-    if notes.is_empty() { return vec![]; }
-    entries.iter().filter_map(|e| notes.get(e.id.as_str()).map(|&f| (f, e))).filter(|(f, e)| entries[*f].title != e.title || entries[*f].icon != e.icon)
-        .map(|(f, e)| (f, e.title.clone(), e.icon.clone())).collect()
-}
-
 pub(crate) fn face(e: &Entry) -> Entry {
     Entry { id: e.id.clone(), meta: e.meta.clone(), title: e.title.clone(), icon: e.icon.clone(), body: Default::default(),
         props: None, reminders: vec![], links: vec![], note: e.note.clone(), top: e.top.clone(), tags: vec![], aliases: vec![] }
@@ -200,18 +189,6 @@ pub(crate) fn one_top(mut keys: impl Iterator<Item = Option<String>>) -> Option<
     keys.all(|k| k.as_deref() == Some(first.as_str())).then_some(first)
 }
 
-/// The 移动到 dialog.
-pub struct MoveDialog {
-    /// Pages being moved (each with its subtree).
-    pub ids: Vec<String>,
-    /// Chosen destination: a folder, or a top-level folder's row (`top_row`, its top level).
-    /// Never `Some(None)`: there is no 我的文档 above the top-level folders to move to.
-    pub target: Option<Option<String>>,
-    pub expanded: HashSet<String>,
-    pub search: Entity<TextField>,
-    pub scroll: ScrollHandle,
-    pub(crate) _subs: Vec<Subscription>,
-}
 
 #[cfg(test)]
 mod tests {
@@ -254,12 +231,12 @@ mod tests {
     }
     use std::collections::{HashMap, HashSet};
     use crate::store::Entry;
-    use crate::folder_page::{PageSort, Order, SortDir};
+    use crate::page_order::{PageSort, Order, SortDir};
     use crate::store::Meta;
 
     // The tree as it was built before #big-library-perf, to hold the faster one to.
     impl<'a> Tree<'a> {
-    fn old(entries: &'a [Entry], order: Option<crate::folder_page::Order>) -> Self {
+    fn old(entries: &'a [Entry], order: Option<crate::page_order::Order>) -> Self {
         let ids: HashSet<&str> = entries.iter().filter(|e| e.meta.folder.is_some()).map(|e| e.id.as_str()).collect();
         let parent = |e: &'a Entry| e.meta.parent.as_deref().filter(|p| ids.contains(p) && *p != e.id);
         let notes: HashMap<&str, &str> = entries.iter().filter_map(|e| Some((e.id.as_str(), e.note.as_deref()?))).collect();
@@ -378,7 +355,7 @@ mod tests {
             // Only folders take children: a page under a page sits at the top level in both.
             let folders: HashSet<String> = entries.iter().filter(|e| e.meta.folder.is_some()).map(|e| e.id.clone()).collect();
             for e in &mut entries { if e.meta.parent.as_ref().is_some_and(|p| !folders.contains(p)) { e.meta.parent = None; } }
-            if n > 2 { crate::folder_page::hold(&entries[next(n as u64) as usize]); }
+            if n > 2 { crate::page_order::hold(&entries[next(n as u64) as usize]); }
             for field in fields { for dir in [SortDir::Asc, SortDir::Desc] { for folders_first in [false, true] {
                 let order = Order { field, dir, folders_first };
                 let tree = Tree::with_order(&entries, Some(order));
@@ -388,7 +365,35 @@ mod tests {
                     assert_eq!(side, page, "round {round}, {order:?}, level {level:?}");
                 }
             } } }
-            crate::folder_page::release_visits(None);
+            crate::page_order::release_visits(None);
+        }
+    }
+
+    /// 手动排序 global, one folder sorted on its own (审核 by 最近修改时间, newest first): its pages
+    /// (and its folders' pages) sort so in the sidebar as on its page; the others keep the hand order.
+    #[test]
+    fn a_folder_sorts_on_its_own_under_manual_order() {
+        use crate::page_order::SortSpec;
+        let e = |id: &str, folder: bool, parent: Option<&str>, place: u64, modified: u64| {
+            let mut e = entry(id.into(), folder, parent.map(str::to_string), place);
+            (e.meta.top_order, e.meta.order, e.meta.modified) = (Some(place + 1), place + 1, modified);
+            e
+        };
+        // r/{r1, r2, s/{s1, s2}}, h/{h1, h2}: placed by hand oldest first
+        let entries = vec![e("r", true, None, 0, 0), e("r1", false, Some("r"), 0, 10), e("r2", false, Some("r"), 1, 30), e("s", true, Some("r"), 2, 20),
+            e("s1", false, Some("s"), 0, 5), e("s2", false, Some("s"), 1, 9), e("h", true, None, 1, 0), e("h1", false, Some("h"), 0, 50), e("h2", false, Some("h"), 1, 1)];
+        let mut fp = crate::folder_page::FolderPage::default();
+        (fp.sort, fp.folders_first) = (PageSort::Manual, false);
+        fp.set_override("r", Some(SortSpec { field: PageSort::Modified, dir: SortDir::Desc }));
+        let tree = Tree::with_overrides(&entries, Some(fp.order()), Some(fp.overrides()));
+        let ids = |l: Option<&str>| tree.children(l).iter().map(|e| e.id.as_str()).collect::<Vec<_>>();
+        assert_eq!(ids(Some("r")), ["r2", "s", "r1"], "审核 by its own sort");
+        assert_eq!(ids(Some("s")), ["s2", "s1"], "a folder inside follows it");
+        assert_eq!(ids(Some("h")), ["h1", "h2"], "the others by hand");
+        assert_eq!(ids(None), ["r", "h"]);
+        for level in [None, Some("r"), Some("s"), Some("h")] {
+            let page: Vec<String> = crate::folder_page::level_of(&entries, level, fp.effective_order(level, &entries)).into_iter().map(|e| e.id).collect();
+            assert_eq!(ids(level), page, "the page lists {level:?} as the sidebar does");
         }
     }
 

@@ -206,19 +206,18 @@ Thanks to everyone who has helped build Quiet. Issues are welcome; for now we pr
 
 ## Recent updates
 
-- **0.2.12** (Dec 14): a [TOC] line shows the contents; mark your reading place; right-to-left text (Arabic and others) laid out properly; new opt-in editing settings; nothing pushed off screen in narrow windows.
-  - **Writing**: three switches in Settings › Editing, all off by default: work out sums after = (#570), a smooth caret (#672), page numbers when printing or exporting a PDF (#689); a line of only [TOC] shows the document's contents (#709); inline formulas take the size of the words around them (#677).
-  - **Reading**: "…" › View › Mark Place, with Back to mark once you scroll away (#710); quitting keeps the place you were reading (#680); the "…" menu is two levels at most, with Keep Window on Top on the first.
-  - **Layout**: right-to-left text gets its quotes, callouts and list markers on the right, code stays left-to-right, and exports carry the direction; opening the sidebar by the screen's right edge no longer pushes the window off screen, and a narrow pane's floating toolbar puts what doesn't fit into More (#697); the sidebar slides with Animation on High.
-  - **Also**: data tables filter by the past or next N days (#610); long tables scroll smoothly; animated WebP moves (#674); videos play in the Mac's own player (#684); a backslash at a Markdown line's end is a line break (#676); Vim's ⌘B and ⌘I work in Normal and Visual (#719); Linux windows resize from their edges (#704).
-- **0.2.11** (Dec 13): no more crashes opening a whiteboard on macOS 26 and 27; reminders on Windows and Linux; spell check off by default; updates restart in a fraction of a second; folders can be pinned.
-- **0.2.10** (Dec 11): encrypting a big library no longer times out or starts over; a sort button for the sidebar with Folders first; tidier folder page menus; a recovery code of letters and digits.
-- **0.2.9** (Dec 11): a hotfix for 0.2.8: folders whose move to encryption was interrupted sync again, and stuck ones recover on their own; charts and Mermaid diagrams at a frame's edge are no longer cut off; the command line shows encrypted folders' names.
-- **0.2.8** (Dec 11): free sync through your own Cloudflare account; Codex and Claude plugins; whiteboards that match Excalidraw; cloud sync end-to-end encrypted by default; SVG pictures and one-click picture widths; templates; a .deb for Linux and a portable Windows build.
-- **0.2.7** (Dec 11): a system tray on Windows and Linux; Fluent 3D emoji on every desktop; a name and picture of your own; a comments pane that opens when needed, with comments on hover; a changelog with rollback; Markdown files from outside open in a tab.
-- **0.2.6** (Dec 10): a table view for folders; properties get tags, aliases and a date picker; HTML blocks and .mdx files kept as written; drag table rows and columns; better videos and pictures; zoomable Mermaid diagrams; JSON formatting; a default page width; many fixes.
-- **0.2.5** (Dec 9): a simpler Settings › Sync, conflicts found and settled in one place, version history with who made each change, and faster sync.
-- **0.2.4** (Dec 9): tabs and split panes, comments, spell checking, a document info row, Markdown properties and a masonry view for pictures; a first sync several times faster, sign-in by email code or Apple, and many sync fixes.
+- **0.2.15** (Dec 21): a picture copied alone pastes as a picture in other apps, big photos and web pictures too; countdowns set to notify post a system notification when they end; a line break in a table cell no longer overlaps; Chinese in board text on Windows; folder cards animate on hover again.
+- **0.2.14** (Dec 20): preview .html files; embed another page and edit it in place; a format painter; pictures beside their page in a <page>.assets folder; multiple cursors; PicGo uploads; typing stays fast in million-character pages; PDF and printing on Linux; sync by account instead of end-to-end encryption, older versions unaffected.
+- **0.2.13** (Dec 18): lock documents and folders; typing about twice as fast and packages a third smaller; folders export as a zip; sync no longer silently loses an edit; with update checks off, Quiet stays offline (#771); `quiet window` and `quiet render`.
+- **0.2.12** (Dec 14): a [TOC] line shows the contents; mark your reading place and reopen where you left off; right-to-left text laid out properly; opt-in sums, smooth caret and page numbers.
+- **0.2.11** (Dec 13): no more whiteboard crashes on macOS 26 and 27; reminders on Windows and Linux; spell check off by default; updates restart at once; folders can be pinned.
+- **0.2.10** (Dec 11): encrypting a big library no longer starts over; a sort button with Folders first; no extra blank lines when pasting from AI chats.
+- **0.2.9** (Dec 11): a hotfix for 0.2.8: folders whose move to encryption was interrupted sync again; whiteboard charts at a frame's edge are no longer cut off.
+- **0.2.8** (Dec 11): free sync through your own Cloudflare account; Codex and Claude plugins; whiteboards that match Excalidraw; templates; a .deb for Linux and a portable Windows build.
+- **0.2.7** (Dec 11): a system tray on Windows and Linux; Fluent 3D emoji everywhere; a name and picture of your own; the changelog in Settings.
+- **0.2.6** (Dec 10): a table view for folders; tags, aliases and dates in properties; HTML blocks and .mdx kept as written; drag table rows and columns.
+- **0.2.5** (Dec 9): a simpler Settings › Sync; conflicts settled in one place; version history with who made each change; faster sync.
+- **0.2.4** (Dec 9): tabs and split panes; comments; spell checking; a masonry view for pictures; a much faster first sync; an Android beta.
 - **0.2.3** (Dec 5): fixes signing in to sync with Google on the desktop, which failed in 0.2.2.
 - **0.2.2** (Dec 5): Sync across devices (beta), Vim mode, pinyin search, justified text and first-line indent, a sort of its own for each folder, full keyboard control, and Mermaid diagrams are back; almost no CPU at rest; Markdown files and Obsidian vaults kept far more faithfully.
 - **0.2.1** (Dec 1): the app is now called Quiet, large libraries use far less memory and feel smoother, and many fixes for what people reported after 0.2.0.

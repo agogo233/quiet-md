@@ -12,7 +12,7 @@ use super::*;
 use crate::design::{Avatar, Button, ButtonSize, Card, Item, Notice, Progress, Separator, Spinner, color, geo, icon};
 use gpui::FontWeight;
 use crate::ui::TipExt as _;
-use crate::settings::group;
+use crate::design::rows::group;
 use fdl_core::remote::cloud::api::{DeletedLibrary, Export, Library, Session};
 use gpui::prelude::FluentBuilder;
 
@@ -79,20 +79,20 @@ pub fn page(s: &CloudStatus, view: View, on: &OnAct, local: Option<Local>, input
     if s.sync_off && !web() { return column }
     // under the switch while on (on the web, always): sync is in beta (the user, 12-14), said quietly
     let column = column.children(view.sub.is_none().then(beta_note));
-    let body = column.when(crate::app::cloud::ui::own::shows_chooser(s), |d| d.child(crate::app::cloud::ui::own::chooser(s, on)));
+    let body = column.when(crate::cloud::ui::own::shows_chooser(s), |d| d.child(crate::cloud::ui::own::chooser(s, on)));
     // A server of one's own: being set up, connected, or the connection gone.
-    if crate::app::cloud::ui::own::choosing(s) { return body.child(crate::app::cloud::ui::own::setup(s, on, inputs)) }
+    if crate::cloud::ui::own::choosing(s) { return body.child(crate::cloud::ui::own::setup(s, on, inputs)) }
     if let Some(srv) = &s.server {
         return match &s.account {
             // the home as with Quiet's service, the server's card for the account's, no 登录方式
             AccountState::SignedIn { .. } => match view.sub {
-                None => body.children(match &s.setup { Some(Setup::Keep { link, app_link }) => Some(super::own::keep_notice(link, app_link, on)), _ => None }).children(alerts(s, on)).child(crate::app::cloud::ui::own::server_card(s, srv, on)).child(folders(s, view, on, local)).child(links_of(s, on, true)).child(super::own::footer(on)),
+                None => body.children(match &s.setup { Some(Setup::Keep { link, app_link }) => Some(super::own::keep_notice(link, app_link, on)), _ => None }).children(alerts(s, on)).child(crate::cloud::ui::own::server_card(s, srv, on)).child(folders(s, view, on, local)).child(links_of(s, on, true)).child(super::own::footer(on)),
                 Some(Sub::SignIns | Sub::Devices) => body.child(devices_of(&s.devices, on, true)),
                 Some(Sub::Space) => body.child(storage(s)).children(super::space::space(s.space.as_ref().unwrap_or(&Default::default()), s, on)),
                 Some(Sub::Export) => body.child(data(s.export.as_ref(), on)),
                 Some(Sub::Conflicts) => body.child(conflicts(s, on)),
             },
-            _ => body.child(crate::app::cloud::ui::own::disconnected(srv, s, on, inputs)).children(local.map(|l| folders(s, view, on, Some(l)))),
+            _ => body.child(crate::cloud::ui::own::disconnected(srv, s, on, inputs)).children(local.map(|l| folders(s, view, on, Some(l)))),
         };
     }
     match &s.account {
@@ -128,7 +128,7 @@ pub fn sync_switch(s: &CloudStatus, on: &OnAct) -> Div {
     };
     let signed_in = matches!(s.account, AccountState::SignedIn { .. } | AccountState::Expired { .. });
     let act = if off { Act::SyncSwitch(true) } else if signed_in { Act::Ask(super::space::Ask::SyncOff) } else { Act::SyncSwitch(false) };
-    group("sync-switch", None, vec![crate::settings::row(tr("云同步", "Cloud Sync"), Some(text.into()), crate::settings::switch("sync-switch-on", !off).on_click(send(on, act))).into_any_element()])
+    group("sync-switch", None, vec![crate::design::rows::row(tr("云同步", "Cloud Sync"), Some(text.into()), crate::design::rows::switch("sync-switch-on", !off).on_click(send(on, act))).into_any_element()])
 }
 
 /// On top of the home, only when something needs the person: a folder that stopped (why, and what fixes it),
@@ -208,7 +208,7 @@ fn links_of(s: &CloudStatus, on: &OnAct, own: bool) -> Div {
     let g = geo();
     let n = rows.len();
     group("sync-links", None, rows.into_iter().enumerate().map(|(i, (sub, note, lead))| {
-        crate::settings::card_edges(div(), i == 0, i + 1 == n).id(SharedString::from(format!("sync-go-{sub:?}"))).w_full().px(px(g.item_px)).py(px(g.item_py)).flex().items_center().gap(px(12.)).cursor_pointer()
+        crate::design::rows::card_edges(div(), i == 0, i + 1 == n).id(SharedString::from(format!("sync-go-{sub:?}"))).w_full().px(px(g.item_px)).py(px(g.item_py)).flex().items_center().gap(px(12.)).cursor_pointer()
             .hover(|d| d.bg(color::accent())).active(|d| d.bg(color::accent()))
             .child(div().flex_1().min_w_0().truncate().text_size(px(g.text)).line_height(px(g.text * 1.375)).text_color(color::foreground()).child(sub.title()))
             .children(lead)
@@ -445,7 +445,7 @@ pub fn folders(s: &CloudStatus, view: View, on: &OnAct, local: Option<Local>) ->
     } else { s.folders.iter().map(|f| folder_row(f, signed_in, on, places.remove(&f.key), drives.get(&f.key).map(String::as_str), s.paired.contains_key(&f.key)).children(under.remove(&f.key)).into_any_element()).collect() };
     rows.extend(add);
     // a fold row closed at the end of the card is its last row
-    let fold = |which: Fold, open: bool, label: String, last: bool| crate::settings::card_edges(div(), false, last && !open).id(SharedString::from(format!("sync-fold-{which:?}"))).w_full().px(px(g.item_px)).py(px(g.item_py)).flex().items_center().gap(px(8.)).cursor_pointer()
+    let fold = |which: Fold, open: bool, label: String, last: bool| crate::design::rows::card_edges(div(), false, last && !open).id(SharedString::from(format!("sync-fold-{which:?}"))).w_full().px(px(g.item_px)).py(px(g.item_py)).flex().items_center().gap(px(8.)).cursor_pointer()
         .hover(|d| d.bg(color::accent()))
         .child(icon(if open { "chevron-down" } else { "chevron-right" }, 16., color::muted_foreground()))
         .child(div().flex_1().min_w_0().truncate().text_size(px(g.text)).line_height(px(g.text * 1.5)).text_color(color::muted_foreground()).child(label))
@@ -596,7 +596,7 @@ fn conflict_row(f: &FolderSync, p: &fdl_core::remote::cloud::conflict::Pending, 
     let title = title.rsplit_once('.').filter(|(n, _)| !n.is_empty()).map_or(title.clone(), |(n, _)| n.to_string());
     // where it is in the folder (whose name heads the card)
     let dir = p.path.rsplit_once('/').map(|(d, _)| d.replace('/', " / "));
-    let device = super::conflict::outside_name(&p.device);
+    let device = crate::editor::conflict_bar::outside_name(&p.device);
     let who = if p.outside { crate::localized_format!("{} 改的", "Changed by {}", device) } else { crate::localized_format!("在 {} 上改的", "Changed on {}", device) };
     let places = (p.places > 1).then(|| crate::localized_count!(p.places, "{} 处", "{} place", "{} places", p.places));
     let desc = [dir, Some(who), places, Some(ago(p.time))].into_iter().flatten().collect::<Vec<_>>().join(" · ");

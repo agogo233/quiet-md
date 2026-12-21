@@ -91,7 +91,7 @@ impl SharedStore {
         s
     }
     /// After top-level folders came or went: whether there is a top-level folder's look to use.
-    fn folders_changed(&self) { crate::prefs::set_has_folders(self.0.borrow().tops.first().is_some()); crate::disk_watch::look_again(); }
+    fn folders_changed(&self) { crate::prefs::set_has_folders(self.0.borrow().tops.first().is_some(), crate::prefs::Looks { read: crate::store::Store::look_at, write: crate::store::Store::save_look_at }); crate::disk_watch::look_again(); }
     pub fn file_task_busy(&self) -> bool { self.1.load(Ordering::Acquire) }
     pub fn begin_file_task(&self) -> Option<FileTaskGuard> {
         self.1.compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed).is_ok().then(|| FileTaskGuard(self.1.clone()))
@@ -172,7 +172,7 @@ impl SharedStore {
         };
         rows.sort_by(crate::entries::newest_first);
         // as each window would make them (`Workspace::sync_note_rows`), so none needs a copy of its own
-        for (f, title, icon) in crate::tree::note_faces(&rows) { rows[f].title = title; rows[f].icon = icon; }
+        for (f, title, icon) in crate::entries::note_faces(&rows) { rows[f].title = title; rows[f].icon = icon; }
         let rows = Arc::new(rows);
         self.0.borrow_mut().rows = Some((key, Arc::downgrade(&rows)));
         rows
@@ -359,9 +359,11 @@ impl SharedStore {
     }
     /// The first listing goes off the main thread: until `end_loading`,
     /// `list` reads no document (one opened from the Finder still works).
+    #[cfg(not(target_family = "wasm"))]
     pub fn begin_loading(&self) { let mut sh = self.0.borrow_mut(); sh.loading = true; sh.listed_meanwhile = false; }
     /// Takes over each top-level folder's `tree_writer` that listed it; true
     /// when something was written (and listed) meanwhile, so a `list` is due.
+    #[cfg(not(target_family = "wasm"))]
     pub fn end_loading(&self, done: Vec<(String, Store)>) -> bool {
         let mut sh = self.0.borrow_mut();
         for (key, w) in done { if let Some(s) = sh.tops.store(&key) { s.adopt(w); } }
@@ -465,6 +467,7 @@ impl SharedStore {
     }
     /// `separate` for every top-level folder, before what writers listed is shown (the first
     /// listing): true when ids changed, so those lists are out of date.
+    #[cfg(not(target_family = "wasm"))]
     pub fn separate_all(&self) -> bool {
         let mut sh = self.0.borrow_mut();
         let Shared { tops, entries, .. } = &mut *sh;
@@ -501,6 +504,7 @@ impl SharedStore {
     pub fn load(&self, id: &str) -> Result<Document> { self.on_res(id, |s| s.load(id)) }
     /// The file of `id` while it is still only in iCloud (#406).
     pub fn cloud_only(&self, id: &str) -> Option<std::path::PathBuf> { self.on(id, |s| s.cloud_only(id)).flatten() }
+    pub fn loaded_html(&self, id: &str) -> Option<std::sync::Arc<str>> { self.on(id, |s| s.loaded_html(id)).flatten() }
     pub fn load_for_edit(&self, id: &str, shared: bool) -> Result<Document> { self.on_res(id, |s| s.load_for_edit(id, shared)) }
     pub fn markdown_load(&self, id: &str) -> Option<crate::store::MarkdownLoad> { self.on(id, |s| s.markdown_load(id)).flatten() }
     pub fn finish_markdown_load(&self, id: &str, read: crate::store::ReadMarkdown, shared: bool) -> Result<Document> {
@@ -563,6 +567,30 @@ impl SharedStore {
         let mut out = Ok(());
         self.each(|s| { let mut v = s.settings(); v.set_trash_days(n); if let Err(e) = s.save_settings(&v) { out = Err(e) } });
         out
+    }
+    /// 图片存放位置 (#833): the top-level folder in front's; set on every one, as the setting is one.
+    pub fn assets_beside(&self) -> bool { self.put(None, |s, _| Ok(s.assets_beside())).unwrap_or(true) }
+    pub fn set_assets_beside(&self, on: bool) -> Result<()> {
+        let mut out = Ok(());
+        self.each(|s| { let mut v = s.settings(); v.set_assets_beside(on); if let Err(e) = s.save_settings(&v) { out = Err(e) } });
+        out
+    }
+    /// Where page `id`'s new pictures and attachments go (`Store::assets_dir_for`), made; the
+    /// top-level folder in front's `.assets/` when the page is not in a library (or the store is
+    /// busy: never waited on here).
+    pub fn assets_dir_for(&self, id: &str) -> std::path::PathBuf {
+        let d = self.0.try_borrow_mut().ok().and_then(|mut sh| sh.tops.store_of(id).map(|s| s.assets_dir_for(id))).unwrap_or_else(Store::assets_dir);
+        let _ = fdl_core::vfs::create_dir_all(&d);
+        d
+    }
+    /// `blocks`, going into page `id`, showing files in another page's own folder: those copied
+    /// into `id`'s (`Store::adopt_into`). Left as they are when the store is busy.
+    pub fn adopt_files(&self, id: &str, blocks: &mut Vec<fdl_core::model::Block>) {
+        let Ok(mut sh) = self.0.try_borrow_mut() else { return };
+        let Some(s) = sh.tops.store_of(id) else { return };
+        let mut doc = fdl_core::model::Document { blocks: std::mem::take(blocks), ..Default::default() };
+        s.adopt_into(id, &mut doc, &mut Default::default());
+        *blocks = doc.blocks;
     }
     pub fn scroll_top(&self, id: &str) -> Option<(usize, f32)> { self.on(id, |s| s.scroll_top(id)).flatten() }
     pub fn remember_scroll(&self, id: &str, top: Option<(usize, f32)>) { self.on(id, |s| s.remember_scroll(id, top)); }
@@ -726,7 +754,7 @@ impl SharedStore {
     pub fn save_as_template(&mut self, id: &str, folder_name: &str) -> Result<String> { self.on_res(id, |s| s.save_as_template(id, folder_name)) }
     pub fn create_board_in(&mut self, title: &str, board: &crate::whiteboard::Board, parent: Option<&str>) -> Result<String> { self.put(parent, |s, parent| s.create_board_in(title, board, parent)) }
     /// The 数据表 calls: unsupported in the web build unless the agent panel's server reads table files (`table::sqlite::available`).
-    pub fn create_table_in(&mut self, title: &str, base: &crate::table::Base, parent: Option<&str>) -> Result<String> {
+    pub fn create_table_in(&mut self, title: &str, base: &fdl_core::table::Base, parent: Option<&str>) -> Result<String> {
         anyhow::ensure!(fdl_core::table::sqlite::available(), "unsupported");
         self.put(parent, |s, parent| s.create_table_in(title, base, parent))
     }

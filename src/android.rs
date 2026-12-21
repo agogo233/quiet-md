@@ -50,19 +50,7 @@ fn documents(env: &mut JNIEnv, activity: &JObject) {
     let _ = std::fs::create_dir_all(&config);
     let line = format!("XDG_DOCUMENTS_DIR=\"{}\"\n", docs.replace('\\', "\\\\").replace('"', "\\\""));
     if std::fs::read_to_string(config.join("user-dirs.dirs")).ok().as_deref() != Some(&line) { let _ = std::fs::write(config.join("user-dirs.dirs"), line); }
-    *DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner()) = Some(PathBuf::from(docs));
-}
-
-static DOCUMENTS: Mutex<Option<PathBuf>> = Mutex::new(None);
-
-/// `path` as someone finds it on the phone: 「文件」 › Quiet › … for the app's own storage,
-/// 内部存储 › Documents › Quiet › … for the shared folder; None for a path elsewhere.
-pub fn shown(path: &std::path::Path) -> Option<String> {
-    use crate::l10n::tr;
-    let docs = DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
-    let rest = path.strip_prefix(&docs).ok()?;
-    let start = if docs.starts_with("/storage/") || docs.starts_with("/sdcard") { tr("内部存储 › Documents › Quiet", "Internal storage › Documents › Quiet") } else { tr("「文件」› Quiet", "Files › Quiet") };
-    Some(rest.components().fold(start.to_string(), |s, c| format!("{s} › {}", c.as_os_str().to_string_lossy())))
+    crate::platform::set_documents(PathBuf::from(docs));
 }
 
 /// `activity.<method>()` (a `java.io.File`) as a path.
@@ -133,38 +121,6 @@ impl fdl_core::remote::cloud::local::Escrow for BlockStore {
         self.seen.lock().unwrap_or_else(|e| e.into_inner()).remove(&(service.into(), account.into()));
     }
     fn available(&self) -> bool { with_activity(|env, a| env.call_method(a, "escrowAvailable", "()Z", &[])?.z()).unwrap_or(false) }
-}
-
-/// The system's Back (the button, or the swipe in from either side): what Esc would close goes
-/// first (a menu, a picker, a dialog; Radix's order), then a phone's drawer, then the page goes back a level (the
-/// phone's 「‹」), and at the top level the app goes to the background as Android's own apps do
-/// (QuietActivity keeps it, it isn't closed). The Activity hides an open keyboard before this.
-pub(crate) fn install_back() {
-    gpui_android::on_back(|cx| {
-        let Some(h) = cx.windows().into_iter().find_map(|w| w.downcast::<crate::app::Workspace>()) else { return false };
-        let Ok(ws) = h.entity(cx) else { return false };
-        // The editor's own menus and selections first; then, the editor out of the way (it spends Esc
-        // on selecting its block, which Back is not), what Esc closes in the window.
-        let closed = gpui::AppContext::update_window(cx, h.into(), |_, window, cx| {
-            let editor = ws.read(cx).editor.clone();
-            if let Some(e) = editor {
-                if e.update(cx, |e, cx| e.back(window, cx)) { return true }
-                if e.read(cx).focus.is_focused(window) { window.blur(cx); }
-            }
-            gpui::Keystroke::parse("escape").is_ok_and(|k| window.dispatch_keystroke(k, cx))
-        }).unwrap_or(false);
-        closed || h.update(cx, |w, window, cx| {
-            if w.close_list_menus(window, cx) { return true }
-            // A phone's drawer closes before the page goes back.
-            if w.sidebar_open && w.drawer(window) { w.sidebar_open = false; cx.notify(); return true }
-            // 设置 and 回收站 aren't places on the page stack: 返回 as their own ← does (回收站 to 设置's
-            // list when opened from it, a page of 设置 to the list, the list to where it was opened from).
-            if matches!(w.view, crate::shell::View::Settings | crate::shell::View::Trash) { w.close_settings(cx); return true }
-            if w.back_target().is_none() { return false }
-            w.go_back(window, cx);
-            true
-        }).unwrap_or(false)
-    });
 }
 
 /// Runs `f` with this thread's JNI env and the Activity (any thread; app classes are reached

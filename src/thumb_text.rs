@@ -1,6 +1,6 @@
 //! Inert library text previews. Formulas reuse the editor's KaTeX layout and
 //! line-breaking rules; no selection, caret, hitboxes, or editing listeners.
-use crate::editor::{math, text::wrap_spaced};
+use crate::rich_text::{math, text::wrap_spaced};
 use crate::model::{Align, RichText};
 use crate::theme::{self, Theme};
 use gpui::*;

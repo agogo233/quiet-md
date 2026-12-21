@@ -156,11 +156,11 @@ impl Editor {
                 }
             }
             VimViewCmd::StartFlash => { self.refresh_flash_targets(); cx.notify(); }
-            VimViewCmd::JumpHistory { forward } => window.dispatch_action(if forward { Box::new(crate::nav_history::GoForward) } else { Box::new(crate::nav_history::GoBack) }, cx),
+            VimViewCmd::JumpHistory { forward } => window.dispatch_action(if forward { Box::new(crate::shell::GoForward) } else { Box::new(crate::shell::GoBack) }, cx),
             VimViewCmd::OpenBufferSwitcher => cx.emit(EditorEvent::Search(String::new())),
             VimViewCmd::ToggleCatalogue => { let on = !self.cat_pinned; self.set_cat_pinned(on, cx); }
             VimViewCmd::ToggleSidebar => window.dispatch_action(Box::new(crate::shell::ToggleSidebar), cx),
-            VimViewCmd::ToggleShortcuts => window.dispatch_action(Box::new(crate::modes::ToggleShortcuts), cx),
+            VimViewCmd::ToggleShortcuts => window.dispatch_action(Box::new(crate::shell::ToggleShortcuts), cx),
         }
         true
     }
@@ -352,6 +352,14 @@ fn to_vim_key(ks: &Keystroke) -> Option<VimKey> {
         None
     };
     Some(VimKey { key, ch, ctrl, shift, alt })
+}
+
+/// ⌘⇧J: flips 设置's Vim 编辑模式 (preferences.json) and says what it did in `window`.
+pub fn toggle(window: &mut gpui::Window, cx: &mut gpui::App) {
+    let on = !crate::prefs::vim();
+    if crate::typewriter::set_pref(|p| p.vim = on, window, cx) {
+        crate::ui::toast(window, crate::ui::ToastKind::Success, if on { crate::l10n::tr("Vim 编辑模式已打开", "Vim mode on") } else { crate::l10n::tr("Vim 编辑模式已关闭", "Vim mode off") }, cx);
+    }
 }
 
 #[cfg(test)]

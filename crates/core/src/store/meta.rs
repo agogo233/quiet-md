@@ -28,7 +28,7 @@ pub(super) const META: &str = "meta";
 pub(super) const FOLDER_ITEM: &str = "_root";
 /// The fields of an item this build reads and writes; others (a newer
 /// build's) are kept as they are.
-pub(super) const KNOWN: &[&str] = &["path", "created", "modified", "pinned", "starred", "pin_order", "folder_pinned", "order", "root_order", "width", "catalogue_closed", "reading", "locked", "info", "refs_hidden", "kept", "table_widths", "table_nowrap", "table_merges", "table_merge_keys", "folds", "wraps", "unwraps", "code_captions"];
+pub(super) const KNOWN: &[&str] = &["path", "created", "modified", "pinned", "starred", "pin_order", "folder_pinned", "order", "root_order", "width", "catalogue_closed", "reading", "locked", "info", "refs_hidden", "kept", "table_widths", "table_nowrap", "table_merges", "table_merge_keys", "folds", "wraps", "unwraps", "code_captions", "feishu"];
 
 type Fields = BTreeMap<String, (Value, u64)>;
 
@@ -556,12 +556,20 @@ pub(super) fn dir(root: &Path) -> PathBuf { root.join(INTERNAL).join(META) }
 /// Every device's files under `root` merged. A file that does not parse is
 /// passed over (a sync's torn copy); this device's own falls back to its
 /// `.bak`, as the index did. A device with a folder is read from it alone.
-pub(super) fn load(root: &Path, me: &str, warnings: &mut Vec<String>) -> Merged {
+pub(super) fn load(root: &Path, me: &str, warnings: &mut Vec<String>) -> Merged { load_shards(root, me, None, warnings) }
+
+/// `load` of item `item` alone, for what one item says (the root folder's look at launch): only
+/// the shard it lives in is read from each device, not the whole library's (a device that
+/// keeps one file is read whole). The other items may be missing; `item` merges as in `load`.
+pub(super) fn load_item(root: &Path, me: &str, item: &str, warnings: &mut Vec<String>) -> Merged { load_shards(root, me, Some(shard_of(item)), warnings) }
+
+fn load_shards(root: &Path, me: &str, only: Option<u8>, warnings: &mut Vec<String>) -> Merged {
     let mut merged = Merged::default();
     let (files, dirs) = listing(root);
     for (rel, p) in files {
         match kind_of(&rel) {
             Kind::Device => {}
+            Kind::Shard(Some(n)) if only.is_some_and(|o| o != n) => {}
             Kind::Shard(_) => read_shard(root, me, &rel, &mut merged, warnings),
             Kind::Whole => {
                 let stem = rel.trim_end_matches(".json").to_string();
@@ -910,10 +918,58 @@ impl Here {
     }
 }
 
+// ------------------------------------------------------------ Feishu sync's shared settings
+
+/// Feishu connections live in `_root` (docs/design/feishu-sync.md §4.6), the same on every device
+/// the folder syncs to: the top-level folder's in its `feishu` field, a folder inside it in
+/// `feishu:<folder id>` (one field each, so two devices connecting two folders don't clash).
+fn feishu_field(folder: Option<&str>) -> String { folder.map_or_else(|| "feishu".into(), |f| format!("feishu:{f}")) }
+
+/// Top-level folder `root`'s own Feishu connection.
+pub fn feishu_connection(root: &Path) -> Option<crate::feishu_link::Connection> { feishu_connection_at(root, None) }
+
+/// The Feishu connection of folder `folder` of `root` (None: the top-level folder itself).
+pub fn feishu_connection_at(root: &Path, folder: Option<&str>) -> Option<crate::feishu_link::Connection> {
+    let v = load(root, &device().id, &mut vec![]).get(FOLDER_ITEM, &feishu_field(folder)).cloned()?;
+    serde_json::from_value(v).ok()
+}
+
+/// Every Feishu connection in `root`: (the folder, None for the top-level folder; its connection).
+pub fn feishu_connections(root: &Path) -> Vec<(Option<String>, crate::feishu_link::Connection)> {
+    let m = load(root, &device().id, &mut vec![]);
+    let Some(fields) = m.items.get(FOLDER_ITEM) else { return vec![] };
+    fields.iter().filter(|(_, w)| !w.v.is_null()).filter_map(|(k, w)| {
+        let folder = if k == "feishu" { None } else { Some(k.strip_prefix("feishu:")?.to_string()) };
+        Some((folder, serde_json::from_value(w.v.clone()).ok()?))
+    }).collect()
+}
+
+/// Sets (None: removes) top-level folder `root`'s own Feishu connection.
+pub fn save_feishu_connection(root: &Path, c: Option<&crate::feishu_link::Connection>) -> Result<()> { save_feishu_connection_at(root, None, c) }
+
+/// Sets (None: removes) folder `folder`'s Feishu connection (None: the top-level folder's).
+pub fn save_feishu_connection_at(root: &Path, folder: Option<&str>, c: Option<&crate::feishu_link::Connection>) -> Result<()> {
+    let field = feishu_field(folder);
+    let v = match c { Some(c) => serde_json::to_value(c)?, None => Value::Null };
+    if load(root, &device().id, &mut vec![]).get(FOLDER_ITEM, &field).cloned().unwrap_or(Value::Null) == v { return Ok(()) }
+    commit(root, &device(), &std::cell::Cell::new(0), vec![(FOLDER_ITEM.into(), field, v)], &mut vec![]).map(|_| ())
+}
+
 /// The device each item of top-level folder `root` first appeared on (the one that stamped its
 /// `created`): only that device makes its Feishu node (feishu-sync.md §4.6).
-pub fn origins(root: &Path) -> HashMap<String, String> {
-    load(root, &device().id, &mut vec![]).items.iter().filter_map(|(id, f)| Some((id.clone(), f.get("created")?.dev.clone()))).collect()
+/// Which device makes each page's Feishu node (feishu-sync §4.6): the one it first appeared on,
+/// unless that device has never synced with Feishu here (a phone, a build without Feishu: it never
+/// would), then the device that connected the folder. One maker per page, so no page is made twice.
+/// A device has synced when it last wrote some page's `feishu` field or the folder's connection.
+pub fn origins(root: &Path) -> HashMap<String, String> { makers(&load(root, &device().id, &mut vec![])) }
+
+pub(super) fn makers(m: &Merged) -> HashMap<String, String> {
+    let linker = m.items.get(FOLDER_ITEM).and_then(|f| f.get("feishu")).filter(|w| !w.v.is_null()).map(|w| w.dev.clone());
+    let syncers: std::collections::HashSet<&str> = m.items.values().filter_map(|f| f.get("feishu")).map(|w| w.dev.as_str()).collect();
+    m.items.iter().filter_map(|(id, f)| {
+        let made = &f.get("created")?.dev;
+        Some((id.clone(), match &linker { Some(l) if !syncers.contains(made.as_str()) => l.clone(), _ => made.clone() }))
+    }).collect()
 }
 
 

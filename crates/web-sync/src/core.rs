@@ -13,12 +13,12 @@
 
 use fdl_core::api::sync::merge_file::{self, FileMerge, Kind};
 use fdl_core::api::sync::object_model::FileVersion;
-use fdl_core::api::sync::remote::cloud::api::{self, Library, Usage, User};
-use fdl_core::api::sync::remote::cloud::conflict;
-use fdl_core::api::sync::remote::cloud::local::{self, Api, Device, Done, Home, Link, Run};
-use fdl_core::api::sync::remote::cloud::status::{Phase, SyncState};
-use fdl_core::api::sync::remote::cloud::{QuietCloud, now};
-use fdl_core::api::sync::remote::engine::{Dir, Folder, Local, Outcome};
+use fdl_core::api::sync::cloud::api::{self, Library, Usage, User};
+use fdl_core::api::sync::cloud::conflict;
+use fdl_core::api::sync::cloud::local::{self, Api, Device, Done, Home, Link, Run};
+use fdl_core::api::sync::cloud::status::{Phase, SyncState};
+use fdl_core::api::sync::cloud::{QuietCloud, now};
+use fdl_core::api::sync::engine::{Dir, Folder, Local, Outcome};
 use fdl_core::api::sync::remote::{Error, Http, Result, SyncRemote};
 use fdl_core::api::util::vfs::{self, PathExt};
 use serde::{Deserialize, Serialize};
@@ -54,7 +54,7 @@ pub struct Synced {
 }
 
 /// What [`Worker::ahead`] wants fetched: `POST url` with `headers` and `{"shas": group}` for each group,
-/// each answer handed to the home's [`fdl_core::api::sync::remote::cloud::Ahead::keep`].
+/// each answer handed to the home's [`fdl_core::api::sync::cloud::Ahead::keep`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Ahead { pub url: String, pub headers: Vec<(String, String)>, pub groups: Vec<Vec<String>> }
 
@@ -327,7 +327,7 @@ impl Worker {
     pub fn unsynced_in(&self, local: &Path) -> Vec<PathBuf> {
         let mut out = vec![];
         for o in &self.opened {
-            match fdl_core::api::sync::remote::engine::unsynced(&Dir(o.path.clone()), &self.home.state_dir(&o.id)) {
+            match fdl_core::api::sync::engine::unsynced(&Dir(o.path.clone()), &self.home.state_dir(&o.id)) {
                 Ok(rel) => out.extend(rel.into_iter().map(|r| o.path.join(r))),
                 // Can't tell: all of it, rather than lose some.
                 Err(_) => out.extend(files_under(&o.path)),
@@ -386,7 +386,7 @@ impl Worker {
     /// library). Not before: the app would open the empty folder as a library of its own and
     /// write a marker with a new id, the start of a conflict with the library's.
     pub fn listed(&self) -> Vec<String> {
-        self.opened.iter().filter(|o| self.done.contains(&o.id) || o.path.join(fdl_core::api::sync::remote::engine::FORMAT_FILE).fs_is_file()).map(|o| o.id.clone()).collect()
+        self.opened.iter().filter(|o| self.done.contains(&o.id) || o.path.join(fdl_core::api::sync::engine::FORMAT_FILE).fs_is_file()).map(|o| o.id.clone()).collect()
     }
 
     /// A path where libraries open that is in none of them: what the page still wrote into a library
@@ -478,20 +478,20 @@ impl Worker {
     pub fn ahead(&self, id: &str, room: u64) -> Result<Ahead> {
         let link = self.home.load().link(id).cloned().ok_or_else(|| Error::NotFound(format!("{id} isn't open here")))?;
         let none = Ahead { url: String::new(), headers: vec![], groups: vec![] };
-        let state = fdl_core::api::sync::remote::engine::State::load(&self.home.state_dir(&link.key))?;
+        let state = fdl_core::api::sync::engine::State::load(&self.home.state_dir(&link.key))?;
         // Synced already, or the folder's state another library's (the engine starts over: none yet).
         if state.commit.is_some() || !state.repo.is_empty() && state.repo != link.library { return Ok(none) }
         let room = room.saturating_sub(self.home.ahead.bytes());
         let run = self.run()?;
         let remote = run.remote(&link.library)?;
         let Some(head) = remote.head("main")? else { return Ok(none) };
-        use fdl_core::api::sync::remote::engine::{BATCH_BYTES, BATCH_COUNT, BATCH_SMALL};
-        let mut tree: Vec<_> = remote.tree(&head)?.into_iter().filter(|e| fdl_core::api::sync::remote::engine::synced(&e.path)).collect();
+        use fdl_core::api::sync::engine::{BATCH_BYTES, BATCH_COUNT, BATCH_SMALL};
+        let mut tree: Vec<_> = remote.tree(&head)?.into_iter().filter(|e| fdl_core::api::sync::engine::synced(&e.path)).collect();
         tree.sort_by(|a, b| a.path.cmp(&b.path));
-        tree.sort_by_key(|e| fdl_core::api::sync::remote::engine::take_order(&e.path));
+        tree.sort_by_key(|e| fdl_core::api::sync::engine::take_order(&e.path));
         // The engine's batches as it will make them (`engine::round`), whole ones only, up to the room
         // (one at least): a step ends once what came ahead is taken, so it ends at a batch's end.
-        let picture = fdl_core::api::sync::remote::engine::attachment;
+        let picture = fdl_core::api::sync::engine::attachment;
         let mut batches: Vec<(Vec<(String, u64)>, u64)> = vec![];
         let (mut cur, mut size, mut last, mut seen): (Vec<(String, u64)>, u64, Option<bool>, HashSet<String>) = (vec![], 0, None, HashSet::new());
         for e in tree {
@@ -559,7 +559,7 @@ impl Worker {
         let signed_out = matches!(r, Err(Error::Auth(_)));
         let changed = r.as_ref().map_or(0, |(_, n)| *n);
         let state = local::folder_state(&prev, &r.map(|(d, _)| d));
-        let state = match (&state, prev) { (SyncState::Attention(fdl_core::api::sync::remote::cloud::status::Reason::Other { .. }), p) if *failures < 3 && !matches!(p, SyncState::Off) => p, (s, _) => s.clone() };
+        let state = match (&state, prev) { (SyncState::Attention(fdl_core::api::sync::cloud::status::Reason::Other { .. }), p) if *failures < 3 && !matches!(p, SyncState::Off) => p, (s, _) => s.clone() };
         self.home.set_last_state(id, &state);
         self.states.insert(id.into(), state.clone());
         Synced { state, retry_in, signed_out, changed, more: false }
@@ -602,7 +602,7 @@ impl Worker {
         // An encrypted folder's versions are worked out here: the service has no paths to ask about.
         #[cfg(not(target_family = "wasm"))]
         if self.home.is_encrypted(lib) {
-            let src = fdl_core::api::sync::remote::cloud::history::CloudHistory::new(&self.run()?, self.api(), lib, None)?;
+            let src = fdl_core::api::sync::cloud::history::CloudHistory::new(&self.run()?, self.api(), lib, None)?;
             return fdl_core::api::sync::history_ops::Past::versions(&src, path).map_err(|e| Error::Other(e.to_string()))
         }
         #[cfg(target_family = "wasm")]

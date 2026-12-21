@@ -77,6 +77,7 @@ thread_local! {
 
 /// Whether what the system handed over last asked to stay behind: a launch for it does not
 /// activate the app (`main`), as macOS's `open -g` does not.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn came_behind() -> bool { BEHIND.get() }
 
 /// The next main window opens without taking the keyboard (a launch, or a window reopened, for a
@@ -85,28 +86,6 @@ pub(crate) fn open_behind() { OPEN_BEHIND.set(true) }
 
 /// Whether the main window being opened is to stay behind; asked once per window.
 pub(crate) fn opening_behind() -> bool { OPEN_BEHIND.replace(false) }
-
-/// Something was shown in `window` without bringing it forward: the Dock icon bounces once
-/// (macOS, only while Quiet is not the app in front), the taskbar button flashes until the window
-/// is looked at (Windows). Linux: nothing, rather than ask for the keyboard.
-#[allow(unused_variables)]
-pub(crate) fn nudge(window: &Window) {
-    #[cfg(target_os = "macos")]
-    if !crate::devtools::scripted() { unsafe {
-        use objc::{class, msg_send, sel, sel_impl, runtime::Object};
-        let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
-        let _: isize = msg_send![app, requestUserAttention: 10isize]; // NSInformationalRequest
-    } }
-    #[cfg(windows)]
-    if !crate::devtools::scripted() {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{FlashWindowEx, FLASHWINFO, FLASHW_TIMERNOFG, FLASHW_TRAY}};
-        let Ok(h) = HasWindowHandle::window_handle(window) else { return };
-        let RawWindowHandle::Win32(h) = h.as_raw() else { return };
-        let info = FLASHWINFO { cbSize: std::mem::size_of::<FLASHWINFO>() as u32, hwnd: HWND(h.hwnd.get() as _), dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG, uCount: 0, dwTimeout: 0 };
-        unsafe { let _ = FlashWindowEx(&info); }
-    }
-}
 
 /// Where a file opened goes when no tab shows it yet.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -130,6 +109,7 @@ pub(crate) fn hand_over(urls: Vec<String>) { DELIVERING.with(|d| if let Some(i) 
 /// Wakes `Incoming::deliver` when files or links arrive (from any thread).
 static ARRIVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static WAITER: std::sync::Mutex<Option<std::task::Waker>> = std::sync::Mutex::new(None);
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn arrived() {
     ARRIVED.store(true, std::sync::atomic::Ordering::Release);
     if let Some(w) = WAITER.lock().ok().and_then(|mut w| w.take()) { w.wake(); }
@@ -142,6 +122,15 @@ pub(crate) fn next_arrival() -> impl std::future::Future<Output = ()> {
         // one that arrived while the waker was being stored
         if ARRIVED.swap(false, Ordering::AcqRel) { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
     })
+}
+
+/// Whether this system can show a file where it lives: not the browser (files in memory), not
+/// Android (the app's files are its own; no file manager sees them).
+pub(crate) fn can_reveal() -> bool { !cfg!(any(target_family = "wasm", target_os = "android")) }
+
+/// "在访达中显示", in the system's words.
+pub(crate) fn show_in_files() -> &'static str {
+    if cfg!(target_os = "ios") { tr("在“文件”中打开", "Open in Files") } else if cfg!(target_os = "macos") { tr("在访达中显示", "Show in Finder") } else if cfg!(target_os = "windows") { tr("在文件资源管理器中显示", "Show in File Explorer") } else { tr("在文件管理器中显示", "Show in File Manager") }
 }
 
 #[cfg(test)]

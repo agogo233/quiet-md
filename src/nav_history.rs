@@ -7,7 +7,7 @@
 
 use gpui::*;
 
-actions!(nav_history, [GoBack, GoForward, GoUp]);
+use crate::shell::{GoBack, GoForward, GoUp};
 
 /// Entries kept behind the current document.
 pub(crate) const MAX: usize = 100;
