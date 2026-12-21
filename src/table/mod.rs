@@ -904,7 +904,7 @@ impl TableView {
         // the name at the size it shows in, all of it selected
         // a column's name at the header's own size (it is edited in place), a table's at 14
         let size = if matches!(r, Rename::Field(_)) { text_sm() } else { 14. };
-        self.aux.update(cx, |t, cx| { t.size = size; t.font = matches!(r, Rename::Field(_)).then_some(crate::theme::DOC_UI_FONT); t.line_height = 20.; t.set_placeholder("", cx); t.set_text(&name, cx); t.select_all_text(cx); });
+        self.aux.update(cx, |t, cx| { t.size = size; t.font = matches!(r, Rename::Field(_)).then_some(crate::themes::table_font()); t.line_height = 20.; t.set_placeholder("", cx); t.set_text(&name, cx); t.select_all_text(cx); });
         window.focus(&self.aux.focus_handle(cx), cx);
         self.rename = Some(r);
         cx.notify();
@@ -919,7 +919,7 @@ impl Render for TableView {
         let state = self.state.clone();
         let st = state.read(cx);
         let root = div().id("table-view").key_context("Table").track_focus(&self.focus).relative().w_full().when(self.full, |d| d.h_full()).flex().flex_col()
-            .bg(Theme::bg_body()).font_family(crate::theme::DOC_UI_FONT).text_size(px(text_sm())).text_color(Theme::text())
+            .bg(Theme::bg_body()).font_family(crate::themes::table_font()).text_size(px(text_sm())).text_color(Theme::text())
             .on_key_down(cx.listener(keys::key_down))
             // a selected cell takes typed text (keys.rs, EntityInputHandler)
             .when(self.sel.is_some() && self.editing.is_none() && self.focus.is_focused(window), |d| {

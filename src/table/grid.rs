@@ -203,7 +203,7 @@ impl TableView {
             _ => {
                 // text wraps in the cell, which grows down while it is edited (`edit_overlay`), ⇧⏎ breaking
                 // the line; a number stays on its line, right-aligned
-                self.input.update(cx, |t, cx| { t.align = if ty.numeric() { crate::model::Align::Right } else { crate::model::Align::Left }; t.wrap = ty.textual(); t.shift_newline = ty == FieldType::Text; t.font = Some(crate::theme::DOC_UI_FONT);
+                self.input.update(cx, |t, cx| { t.align = if ty.numeric() { crate::model::Align::Right } else { crate::model::Align::Left }; t.wrap = ty.textual(); t.shift_newline = ty == FieldType::Text; t.font = Some(crate::themes::table_font());
                     // in the cell's own colour: a link stays blue as it opens (`cell::value_view`)
                     t.color = if matches!(ty, FieldType::Url | FieldType::Email) { Theme::link() } else { Theme::text() };
                     // typed over: ⌘Z in the field goes back to what the cell held
@@ -1116,7 +1116,7 @@ pub(crate) fn fit_heights(cache: &mut HashMap<CellId, (u64, u32, u8)>, base: &Ba
     use std::hash::{Hash, Hasher};
     // (a field whose 自动换行 is off keeps to one line: it grows no row)
     let fields: Vec<(&Field, f32)> = t.visible_fields(view).into_iter().filter(|f| f.ty.textual() && !view.opts.nowrap.contains(&f.id)).map(|f| (f, (t.width(view, f.id) - 2. * cell_pad_x()).max(8.))).collect();
-    let mut wrap = cx.text_system().line_wrapper(font(crate::theme::DOC_UI_FONT), px(text_sm()));
+    let mut wrap = cx.text_system().line_wrapper(font(crate::themes::table_font()), px(text_sm()));
     let one = row_px(RowHeight::Fit);
     result.rows.iter().map(|r| {
         let query::Row::Record(i) = r else { return 0. };

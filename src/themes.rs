@@ -377,6 +377,11 @@ static DOC_FONT: RwLock<Option<&'static str>> = RwLock::new(None);
 
 pub fn set_doc_font(family: &str) { crate::fonts::store(&DOC_FONT, family) }
 
+/// 外观 › 文档字体: a 数据库's 表头、单元格、块名行和记录标题 drawn in it, else
+/// the platform's sans (`DOC_UI_FONT`). A docx table's cells are UI, but a 数据库 is
+/// data; the note's font reads better there (2026-12-21).
+pub fn table_font() -> &'static str { DOC_FONT.read().unwrap().unwrap_or(crate::theme::SYSTEM_FONT) }
+
 /// 外观 › 代码字体 (#495): code's family when the reader picked one.
 static CODE_FONT: RwLock<Option<&'static str>> = RwLock::new(None);
 pub fn set_code_font(family: &str) { crate::fonts::store(&CODE_FONT, family) }

@@ -120,7 +120,7 @@ impl RenderOnce for Grid {
         let o = &th.still.view.opts;
         let shadow = crate::design::shadow::frame().into_iter().map(|mut s| { s.offset *= k; s.blur_radius *= k; s.spread_radius *= k; s }).collect();
         div().w_full().flex().flex_col()
-            .when_some(th.name.clone(), |d, name| d.child(div().flex_none().h(px(INLINE_HEAD_H * k)).flex().items_center().justify_between().text_size(px(text_sm() * k)).font_family(crate::theme::DOC_UI_FONT).text_color(Theme::text())
+            .when_some(th.name.clone(), |d, name| d.child(div().flex_none().h(px(INLINE_HEAD_H * k)).flex().items_center().justify_between().text_size(px(text_sm() * k)).font_family(crate::themes::table_font()).text_color(Theme::text())
                 .child(div().flex_none().flex().items_center().gap(px(6. * k)).px(px(4. * k))
                     .child(img("illus/kinds/datatable.svg").flex_none().size(px(16. * k)))
                     .child(div().max_w(px(260. * k)).overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::MEDIUM).child(name)))
@@ -136,6 +136,7 @@ fn look() -> u64 {
     let mut h = rustc_hash::FxHasher::default();
     for c in [Theme::text(), Theme::bg_body(), header_bg(), line(), tag_colors(0).0, Theme::link()] { for v in [c.h, c.s, c.l, c.a] { v.to_bits().hash(&mut h); } }
     crate::l10n::english().hash(&mut h);
+    crate::themes::table_font().hash(&mut h);
     h.finish()
 }
 
@@ -157,7 +158,7 @@ impl Pen<'_> {
         self.marks.push(Mark::Glyph(Bounds::new(point(x, y_mid - sz / 2.), size(sz, sz)), SharedString::from(format!("icons/{name}.svg")), c, turn));
     }
     fn run(len: usize, weight: FontWeight, color: Hsla) -> TextRun {
-        let mut f = font(crate::theme::DOC_UI_FONT);
+        let mut f = font(crate::themes::table_font());
         f.weight = weight;
         TextRun { len, font: f, color, background_color: None, underline: None, strikethrough: None }
     }
