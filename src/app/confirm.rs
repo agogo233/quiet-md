@@ -7,15 +7,6 @@ use crate::design::Pointer;
 use crate::ui::ui_text;
 use crate::theme;
 use gpui::{prelude::FluentBuilder, *};
-//! The window's confirmation dialog: what a feature asks first (删除, 恢复, 彻底删除, 清空回收站,
-//! 关闭历史版本, 打开文件…), drawn as a `Dialog` (an action sheet on a phone), answered here.
-use crate::app::{Confirm, Workspace}; use crate::shell::{ConfirmCancel, ConfirmOk};
-use crate::l10n::display_title;
-use crate::design::{Button, Checkbox, Dialog};
-use crate::design::Pointer;
-use crate::ui::ui_text;
-use crate::theme;
-use gpui::{prelude::FluentBuilder, *};
 
 impl Workspace {
     pub(crate) fn confirm_ok(&mut self, window: &mut Window, cx: &mut Context<Self>) {

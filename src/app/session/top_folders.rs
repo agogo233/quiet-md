@@ -335,8 +335,6 @@ impl Workspace {
                 cloud.push(row("rr-sync-on", "cloud", tr("同步到云端", "Sync to the cloud")).on_click(crate::cloud::ui::send(&on, Act::Toggle(k, true))));
             }
         }
-            }
-        }
         let shown = crate::folder_tops::Menu {
             key: key.to_string(), id: m.id.clone(), name, path, missing, create: m.from.is_none(), page,
             // 全部折叠 (#760): anything open inside it

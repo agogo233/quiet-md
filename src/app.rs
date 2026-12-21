@@ -37,7 +37,6 @@ pub(crate) mod settings;
 pub(crate) mod cloud;
 pub(crate) mod reminders;
 pub(crate) mod tray;
-pub(crate) mod update;
 pub(crate) mod quick_note;
 pub(crate) mod local_files;
 pub(crate) mod tabs;
