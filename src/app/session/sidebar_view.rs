@@ -60,7 +60,20 @@ impl Workspace {
             .on_click(cx.listener(|w, _: &ClickEvent, window, cx| w.open_folder_dialog(window, cx))));
         // 排序 beside it: the global order (显示 › 排序 on a top-level folder's page, one setting). Not in a phone's drawer.
         let sort = (!self.drawer(window)).then(|| self.sidebar_sort_button(cx));
-        let header = self.sidebar_header(Some(div().flex().items_center().gap(px(crate::design::HEADER_ACTIONS_GAP)).children(sort).children(add)), cx);
+        // 今日日志: one tap opens today's page; the tip says the date so a late-night click is unambiguous.
+        let journal = if !self.drawer(window) {
+            let date = crate::time::expand_date("YYYY-MM-DD", fdl_core::time::now());
+            Some(crate::ui::header_icon("section-journal", "ft-date")
+                .tip(&crate::localized_format!("今日日志 · {}", "Today's Journal · {}", date), None)
+                .on_click(cx.listener(|w, _, window, cx| w.open_journal(window, cx))))
+        } else { None };
+        // 所有待办: one tap for every note's unchecked tasks, whatever folder is open.
+        let todos = if !self.drawer(window) {
+            Some(crate::ui::header_icon("section-todos", "list-todo")
+                .tip(crate::l10n::tr("所有待办", "All to-dos"), None)
+                .on_click(cx.listener(|w, _, window, cx| w.open_tasks_page(None, window, cx))))
+        } else { None };
+        let header = self.sidebar_header(Some(div().flex().items_center().gap(px(crate::design::HEADER_ACTIONS_GAP)).children(journal).children(todos).children(sort).children(add)), cx);
 
         let nav = div().flex_none();
 
