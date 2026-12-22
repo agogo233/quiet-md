@@ -124,6 +124,31 @@ impl Workspace {
         cx.notify();
     }
 
+    /// 今日日志: open today's journal page in the active top-level folder, making it from a
+    /// 日报 template or blank when it does not exist yet.
+    pub(crate) fn open_journal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.row_menu = None;
+        self.shut_create_menu(cx);
+        if self.still_loading(cx) { return }
+        if !self.save_before(cx, |w, window, cx| w.open_journal(window, cx)) { return }
+        let file_before = self.store.track_file_changes();
+        match self.store.journal_today(fdl_core::time::now(), crate::templates::zh()) {
+            Ok(id) => {
+                self.search_open = false;
+                self.doc_info = None;
+                self.entries.set(self.store.list());
+                self.sort(cx);
+                self.reveal_in_tree(&id, cx);
+                self.open(&id, window, cx);
+                if let Some(ed) = &self.editor { { let f = ed.read(cx).focus.clone(); window.focus(&f, cx); } }
+            }
+            Err(e) => self.show_toast_kind(crate::ui::ToastKind::Error, &crate::localized_format!("打开今日日志失败：{}", "Could not open today's journal: {}", crate::l10n::diagnostic(&e.to_string())), cx),
+        }
+        self.show_store_warnings_from(&self.store.take_warnings(), cx);
+        self.remember_files(file_before, tr("今日日志", "Today's Journal"));
+        cx.notify();
+    }
+
     pub(crate) fn new_folder(&mut self, parent: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if self.still_loading(cx) { return }
         if crate::lock_ui::refuse_folder(&self.store, parent.as_deref(), self.window, cx) { self.shut_create_menu(cx); return cx.notify() }
