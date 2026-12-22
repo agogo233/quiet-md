@@ -58,8 +58,6 @@ impl Workspace {
         // Not in a phone's drawer: folders aren't added there.
         let add = (!self.drawer(window) && !crate::cloud::sync_first()).then(|| crate::ui::header_icon("section-add", "folder-plus").tip(if cfg!(target_family = "wasm") { crate::l10n::tr("新建文件夹", "New Folder") } else { crate::l10n::tr("添加文件夹", "Add Folder") }, Some(crate::shortcuts::hint("workspace::OpenFolder", "⌘ + ⇧ + O")))
             .on_click(cx.listener(|w, _: &ClickEvent, window, cx| w.open_folder_dialog(window, cx))));
-        // 排序 beside it: the global order (显示 › 排序 on a top-level folder's page, one setting). Not in a phone's drawer.
-        let sort = (!self.drawer(window)).then(|| self.sidebar_sort_button(cx));
         // 今日日志: one tap opens today's page; the tip says the date so a late-night click is unambiguous.
         let journal = if !self.drawer(window) {
             let date = crate::time::expand_date("YYYY-MM-DD", fdl_core::time::now());
@@ -73,6 +71,9 @@ impl Workspace {
                 .tip(crate::l10n::tr("所有待办", "All to-dos"), None)
                 .on_click(cx.listener(|w, _, window, cx| w.open_tasks_page(None, window, cx))))
         } else { None };
+        // 排序 beside it: the global order (显示 › 排序 on a top-level folder's page, one setting). Not in a phone's drawer.
+        // Built last: its element borrows `cx` (sidebar_sort_button takes &mut Context), so the listeners above must be done.
+        let sort = (!self.drawer(window)).then(|| self.sidebar_sort_button(cx));
         let header = self.sidebar_header(Some(div().flex().items_center().gap(px(crate::design::HEADER_ACTIONS_GAP)).children(journal).children(todos).children(sort).children(add)), cx);
 
         let nav = div().flex_none();
