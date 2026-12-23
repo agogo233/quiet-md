@@ -2353,7 +2353,7 @@ fn quote_line(s: &str) -> Option<&str> {
     s.strip_prefix("》 ")
 }
 
-fn table_cells(line: &str) -> Vec<String> {
+fn table_cells(line: &str, sep: char) -> Vec<String> {
     let t = line.trim();
     let t = t.strip_prefix(['|', '\u{ff5c}']).unwrap_or(t);
     let t = t.strip_suffix(['|', '\u{ff5c}']).filter(|x| !x.ends_with('\\')).unwrap_or(t);
@@ -2362,11 +2362,13 @@ fn table_cells(line: &str) -> Vec<String> {
     let mut chars = t.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
-            '\\' if chars.peek() == Some(&'|') || chars.peek() == Some(&'\u{ff5c}') => {
-                cur.push('|');
+            // Only the table's own separator splits; the other vertical bar (a full-width one in
+            // a `|` table, a `|` in a `｜` table) is cell text, so 深圳项目｜王X stays one cell.
+            '\\' if chars.peek() == Some(&sep) => {
+                cur.push(sep);
                 chars.next();
             }
-            '|' | '\u{ff5c}' => cells.push(std::mem::take(&mut cur).trim().to_string()),
+            c if c == sep => cells.push(std::mem::take(&mut cur).trim().to_string()),
             _ => cur.push(c),
         }
     }
@@ -2378,10 +2380,19 @@ fn table_cells(line: &str) -> Vec<String> {
 pub(crate) fn pipe_table(lines: &[&str]) -> Option<(Block, usize)> {
     let head = lines.first()?;
     let sep = lines.get(1)?;
-    if !head.contains(['|', '\u{ff5c}']) {
+    // The table's separator is the one its delimiter row uses (a `|` table, or a `｜` one a Chinese
+    // input method writes); the other vertical bar stays cell text, so it can appear in a cell.
+    let sep_char = if sep.contains('|') {
+        '|'
+    } else if sep.contains('\u{ff5c}') {
+        '\u{ff5c}'
+    } else {
+        return None;
+    };
+    if !head.contains(sep_char) {
         return None;
     }
-    let seps = table_cells(sep);
+    let seps = table_cells(sep, sep_char);
     let ok = |c: &String| {
         let c = c.trim_matches([':', '\u{ff1a}']);
         !c.is_empty() && c.chars().all(|x| x == '-' || x == '\u{ff0d}')
@@ -2389,7 +2400,7 @@ pub(crate) fn pipe_table(lines: &[&str]) -> Option<(Block, usize)> {
     if !seps.iter().all(ok) || !sep.contains(['-', '\u{ff0d}']) {
         return None;
     }
-    let header = table_cells(head);
+    let header = table_cells(head, sep_char);
     let ncols = header.len();
     if ncols != seps.len() {
         return None;
@@ -2405,10 +2416,10 @@ pub(crate) fn pipe_table(lines: &[&str]) -> Option<(Block, usize)> {
     let mut n = 2;
     let mut rows = vec![header];
     while let Some(l) = lines.get(n) {
-        if l.trim().is_empty() || !l.contains(['|', '\u{ff5c}']) {
+        if l.trim().is_empty() || !l.contains(sep_char) {
             break;
         }
-        rows.push(table_cells(l));
+        rows.push(table_cells(l, sep_char));
         n += 1;
     }
     let rows: Vec<Vec<TableCell>> = rows
@@ -3592,6 +3603,25 @@ mod tests {
         assert_eq!(text(6), "加粗");
         assert!(blocks[7].text.runs.iter().any(|r| r.marks.link.is_some()), "{:?}", blocks[7].text);
         assert!(matches!(kind(8), crate::model::BlockKind::Bullet), "{blocks:?}");
+    }
+
+    #[test]
+    fn markdown_table_keeps_fullwidth_pipe_in_cells() {
+        // A `|` table keeps a full-width ｜ inside a cell (深圳项目｜王X): it is text, not a split,
+        // so the row still has the header's columns.
+        let t = markdown_table("| 序号 | 项目｜提问人 | 提出的问题 |\n| --- | --- | --- |\n| 1 | 深圳项目｜王X | 是取数错吗？ |\n");
+        assert_eq!(t.rows[0].len(), 3, "{:?}", t.rows);
+        assert_eq!(t.rows[1][1].blocks[0].text.text, "深圳项目｜王X", "{:?}", t.rows);
+        assert_eq!(t.rows[1][2].blocks[0].text.text, "是取数错吗？", "{:?}", t.rows);
+    }
+
+    #[test]
+    fn markdown_fullwidth_table_still_recognized() {
+        // A table a Chinese input method writes with ｜ and ：－： still reads as one.
+        let t = markdown_table("｜列一｜列二｜\n｜：－：｜：－：｜\n｜a｜b｜\n");
+        assert_eq!(t.rows[0].len(), 2, "{:?}", t.rows);
+        assert_eq!(t.rows[0][0].blocks[0].text.text, "列一", "{:?}", t.rows);
+        assert_eq!(t.rows[1][1].blocks[0].text.text, "b", "{:?}", t.rows);
     }
 
     #[test]
