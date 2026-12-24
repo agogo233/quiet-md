@@ -2353,22 +2353,20 @@ fn quote_line(s: &str) -> Option<&str> {
     s.strip_prefix("》 ")
 }
 
-fn table_cells(line: &str, sep: char) -> Vec<String> {
+/// A row's cells, split at `delim` (the pipe its table is drawn with).
+fn table_cells(line: &str, delim: char) -> Vec<String> {
     let t = line.trim();
-    let t = t.strip_prefix(['|', '\u{ff5c}']).unwrap_or(t);
-    let t = t.strip_suffix(['|', '\u{ff5c}']).filter(|x| !x.ends_with('\\')).unwrap_or(t);
+    let t = t.strip_prefix(delim).unwrap_or(t);
+    let t = t.strip_suffix(delim).filter(|x| !x.ends_with('\\')).unwrap_or(t);
     let mut cells = vec![];
     let mut cur = String::new();
     let mut chars = t.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
-            // Only the table's own separator splits; the other vertical bar (a full-width one in
-            // a `|` table, a `|` in a `｜` table) is cell text, so 深圳项目｜王X stays one cell.
-            '\\' if chars.peek() == Some(&sep) => {
-                cur.push(sep);
-                chars.next();
+            '\\' if chars.peek() == Some(&'|') || chars.peek() == Some(&'\u{ff5c}') => {
+                cur.push(chars.next().unwrap());
             }
-            c if c == sep => cells.push(std::mem::take(&mut cur).trim().to_string()),
+            c if c == delim => cells.push(std::mem::take(&mut cur).trim().to_string()),
             _ => cur.push(c),
         }
     }
@@ -2380,19 +2378,13 @@ fn table_cells(line: &str, sep: char) -> Vec<String> {
 pub(crate) fn pipe_table(lines: &[&str]) -> Option<(Block, usize)> {
     let head = lines.first()?;
     let sep = lines.get(1)?;
-    // The table's separator is the one its delimiter row uses (a `|` table, or a `｜` one a Chinese
-    // input method writes); the other vertical bar stays cell text, so it can appear in a cell.
-    let sep_char = if sep.contains('|') {
-        '|'
-    } else if sep.contains('\u{ff5c}') {
-        '\u{ff5c}'
-    } else {
-        return None;
-    };
-    if !head.contains(sep_char) {
+    // The table splits on the pipe its separator row is drawn with: an ASCII table keeps a
+    // fullwidth `｜` in a cell as text (#882), a fullwidth table splits on `｜`.
+    let delim = if sep.contains('|') { '|' } else if sep.contains('\u{ff5c}') { '\u{ff5c}' } else { return None };
+    if !head.contains(delim) {
         return None;
     }
-    let seps = table_cells(sep, sep_char);
+    let seps = table_cells(sep, delim);
     let ok = |c: &String| {
         let c = c.trim_matches([':', '\u{ff1a}']);
         !c.is_empty() && c.chars().all(|x| x == '-' || x == '\u{ff0d}')
@@ -2400,7 +2392,7 @@ pub(crate) fn pipe_table(lines: &[&str]) -> Option<(Block, usize)> {
     if !seps.iter().all(ok) || !sep.contains(['-', '\u{ff0d}']) {
         return None;
     }
-    let header = table_cells(head, sep_char);
+    let header = table_cells(head, delim);
     let ncols = header.len();
     if ncols != seps.len() {
         return None;
@@ -2416,10 +2408,10 @@ pub(crate) fn pipe_table(lines: &[&str]) -> Option<(Block, usize)> {
     let mut n = 2;
     let mut rows = vec![header];
     while let Some(l) = lines.get(n) {
-        if l.trim().is_empty() || !l.contains(sep_char) {
+        if l.trim().is_empty() || !l.contains(delim) {
             break;
         }
-        rows.push(table_cells(l, sep_char));
+        rows.push(table_cells(l, delim));
         n += 1;
     }
     let rows: Vec<Vec<TableCell>> = rows
@@ -2485,7 +2477,17 @@ pub fn rich_paste(html: Option<Vec<Block>>, text: Option<&str>, has_image: bool)
     // `$…$` in it beside): the text, read as Markdown. HTML that kept them (KaTeX's TeX) wins.
     let lost_math = |b: &[Block]| text.is_some_and(|t| has_math(t) && tsv_table(t).is_none()) && !has_equation(b);
     match html {
-        Some(b) if !b.is_empty() && !(has_image && pictures(&b)) && !lost_math(&b) => Some(b),
+        Some(mut b) if !b.is_empty() && !(has_image && pictures(&b)) && !lost_math(&b) => {
+            // Some chat clients insert spacer paragraphs in the HTML alone (#916).
+            // Require an exact match with the plain clipboard, including intentional gaps.
+            if let Some(t) = text && b.iter().any(|p| p.text.is_empty())
+                && b.iter().all(|p| matches!(p.kind, BlockKind::Text) && p.children.is_empty() && p.bg.is_none() && p.comments.is_empty() && p.text.runs.iter().all(|r| r.marks.inline.is_none()))
+                && b.iter().filter(|p| !p.text.is_empty()).map(|p| p.text.plain_text()).eq(t.lines())
+                && !t.is_empty() {
+                b.retain(|p| !p.text.is_empty());
+            }
+            Some(b)
+        },
         _ if has_image => text.and_then(tsv_table).map(|t| vec![t]),
         _ => None,
     }
@@ -3118,6 +3120,18 @@ mod tests {
     }
 
     #[test]
+    fn chat_paste_removes_only_confirmed_spacers() {
+        let paste = |t| {
+            let mut blocks = html_to_blocks("<p>one</p><p><b>two</b></p>");
+            blocks.insert(1, super::Block::text(""));
+            super::rich_paste(Some(blocks), Some(t), false).unwrap()
+        };
+        assert_eq!(paste("one\r\ntwo").len(), 2);
+        assert_eq!(paste("one\n\ntwo").len(), 3);
+        assert_eq!(paste("one\nother").len(), 3);
+    }
+
+    #[test]
     fn wps_sheet_page_is_a_table() {
         // WPS 表格's HTML Format: the whole page, Office conditional comments and styles in the head,
         // the fragment markers inside the row.
@@ -3606,25 +3620,6 @@ mod tests {
     }
 
     #[test]
-    fn markdown_table_keeps_fullwidth_pipe_in_cells() {
-        // A `|` table keeps a full-width ｜ inside a cell (深圳项目｜王X): it is text, not a split,
-        // so the row still has the header's columns.
-        let t = markdown_table("| 序号 | 项目｜提问人 | 提出的问题 |\n| --- | --- | --- |\n| 1 | 深圳项目｜王X | 是取数错吗？ |\n");
-        assert_eq!(t.rows[0].len(), 3, "{:?}", t.rows);
-        assert_eq!(t.rows[1][1].blocks[0].text.text, "深圳项目｜王X", "{:?}", t.rows);
-        assert_eq!(t.rows[1][2].blocks[0].text.text, "是取数错吗？", "{:?}", t.rows);
-    }
-
-    #[test]
-    fn markdown_fullwidth_table_still_recognized() {
-        // A table a Chinese input method writes with ｜ and ：－： still reads as one.
-        let t = markdown_table("｜列一｜列二｜\n｜：－：｜：－：｜\n｜a｜b｜\n");
-        assert_eq!(t.rows[0].len(), 2, "{:?}", t.rows);
-        assert_eq!(t.rows[0][0].blocks[0].text.text, "列一", "{:?}", t.rows);
-        assert_eq!(t.rows[1][1].blocks[0].text.text, "b", "{:?}", t.rows);
-    }
-
-    #[test]
     fn markdown_chinese_punctuation_literals() {
         let blocks = super::markdown_to_blocks("——破折号\n——\n《书名》【正文】（注释）", Default::default());
         assert_eq!(blocks[0].text.text, "——破折号");
@@ -3645,6 +3640,28 @@ mod tests {
 
         let escaped = super::md_inline("\\＊不是");
         assert_eq!(escaped.text, "\\＊不是", "{escaped:?}");
+    }
+
+    #[test]
+    fn fullwidth_pipe_inside_ascii_table_cell_is_text() {
+        // #882: an ASCII table's cell keeps a fullwidth `｜` as text, bold spanning it intact,
+        // and the cells after it stay in their columns.
+        let t = markdown_table(
+            "| 配置档位 | 适用范围 | B1 | B2 |\n| --- | --- | --- | --- |\n| **A档｜多炉并发版** | 全厂 6-9 台炉 | 3 | 2 |\n| 选项一｜选项二 | x | y | z |\n",
+        );
+        assert!(t.rows.iter().all(|r| r.len() == 4), "{:?}", t.rows);
+        let cell = &t.rows[1][0].blocks[0];
+        assert_eq!(cell.text.text, "A档｜多炉并发版");
+        assert!(cell.text.runs.iter().all(|r| r.marks.bold), "{:?}", cell.text);
+        assert_eq!(t.rows[1][1].blocks[0].text.text, "全厂 6-9 台炉");
+        assert_eq!(t.rows[1][2].blocks[0].text.text, "3");
+        assert_eq!(t.rows[1][3].blocks[0].text.text, "2");
+        assert_eq!(t.rows[2][0].blocks[0].text.text, "选项一｜选项二");
+        // A fullwidth table, drawn with `｜`, still splits on it.
+        let f = markdown_table("｜列一｜列二｜\n｜：－：｜：－：｜\n｜甲｜乙｜\n");
+        assert_eq!(f.rows[1].len(), 2);
+        assert_eq!(f.rows[1][0].blocks[0].text.text, "甲");
+        assert_eq!(f.rows[1][1].blocks[0].text.text, "乙");
     }
 
     #[test]
