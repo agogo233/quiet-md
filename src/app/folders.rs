@@ -438,7 +438,7 @@ impl Workspace {
     }
 
     pub(crate) fn folder_row_menu(&self, m: crate::shell::RowMenu, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let (doc, folder, rename, dup, mv, del, win, cm, tdo) = (m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone());
+        let (doc, folder, rename, dup, mv, del, win, tdo) = (m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone());
         let (tpl, pin) = (m.id.clone(), m.id.clone());
         let pinned = self.entries.iter().any(|e| e.id == m.id && e.meta.pinned);
         let row = |id: &'static str, glyph: &'static str, label: &'static str| crate::design::MenuItem::new(id).icon(glyph).label(label);
@@ -464,8 +464,6 @@ impl Workspace {
             .child(row("fr-tab", "plus", tr("在新标签页中打开", "Open in New Tab")).on_click(cx.listener({ let id = win.clone(); move |w, _, window, cx| { w.row_menu = None; w.open_in(&id, crate::shell::OpenIn::Tab, window, cx); } })))
             .child(row("fr-side", "page-width", tr("在右侧打开", "Open to the Side")).on_click(cx.listener({ let id = win.clone(); move |w, _, window, cx| { w.row_menu = None; w.open_in(&id, crate::shell::OpenIn::Side, window, cx); } })))
             .when(!cfg!(any(target_family = "wasm", mobile)), |d| d.child(row("fr-window", "copy", crate::l10n::text("在新窗口中打开")).on_click(cx.listener(move |w, _, window, cx| { w.open_in(&win, crate::shell::OpenIn::Window, window, cx); }))))
-            // 所有评论 under it (comments.md 6)
-            .child(row("fr-comments", "comment", tr("查看评论", "Comments")).on_click(cx.listener(move |w, _, window, cx| w.open_comments_page(Some(cm.clone()), window, cx))))
             .child(row("fr-todos", "list-todo", tr("查看待办", "To-dos")).on_click(cx.listener(move |w, _, window, cx| w.open_tasks_page(Some(tdo.clone()), window, cx))))
             .child(row("fr-rename", "pen-line", tr("重命名", "Rename")).on_click(cx.listener(move |w, _, window, cx| w.start_rename(&rename, window, cx))))
             // the folder with everything in it, in the background, as a document's 创建副本 is

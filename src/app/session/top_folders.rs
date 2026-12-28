@@ -407,7 +407,6 @@ impl Workspace {
             }
             Act::Open(id, crate::shell::OpenIn::Window) => { self.open_in(&id, crate::shell::OpenIn::Window, window, cx); }
             Act::Open(id, how) => { close(self); self.open_in(&id, how, window, cx); }
-            Act::Comments(id) => self.open_comments_page(Some(id), window, cx),
             Act::Todos(id) => self.open_tasks_page(Some(id), window, cx),
             Act::Assets(k) => self.open_assets_page(k, window, cx),
             Act::History(k) => { close(self); self.folder_history(&k, window, cx) }

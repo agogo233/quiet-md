@@ -57,7 +57,6 @@ pub(crate) enum Act {
     /// 全部折叠: every folder open in top-level folder `key` but its own row
     CollapseAll { key: String, row: String },
     Open(String, OpenIn),
-    Comments(String),
     Todos(String),
     Assets(String),
     History(String),
@@ -117,8 +116,6 @@ pub(crate) fn menu(m: Menu, more: (bool, crate::folder_page::menus::SubSet), on_
             .child(row("rr-tab", "plus", tr("在新标签页中打开", "Open in New Tab")).on_click(ask(to, Act::Open(id.clone(), OpenIn::Tab))))
             .child(row("rr-side", "page-width", tr("在右侧打开", "Open to the Side")).on_click(ask(to, Act::Open(id.clone(), OpenIn::Side))))
             .when(!cfg!(any(target_family = "wasm", mobile)), |m| m.child(row("rr-window", "copy", crate::l10n::text("在新窗口中打开")).on_click(ask(to, Act::Open(id.clone(), OpenIn::Window)))))
-            // 所有评论 in it (comments.md 6)
-            .child(row("rr-comments", "comment", tr("查看评论", "Comments")).on_click(ask(to, Act::Comments(id.clone()))))
             // 所有待办 in it (tasks_page.rs, the journal's dialog)
             .child(row("rr-todos", "list-todo", tr("查看待办", "To-dos")).on_click(ask(to, Act::Todos(id.clone()))))
             // its pictures and attachments, the documents using them and what nothing uses (#586)
