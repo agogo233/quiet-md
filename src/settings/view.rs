@@ -11,7 +11,7 @@ use crate::ui::{TitleBarExt, TipExt};
 use crate::input::TextFieldEvent;
 use gpui::{prelude::FluentBuilder, *};
 use crate::prefs::{page_width_of, title_mode_of};
-use crate::settings::{Choice, DOWNLOAD, FontMenu, FontTarget, PAGE_S, PENDING_DOC, Page, REPO, SITE, THEME_CSS, about_icon, badge, button, folded, font_choices, font_info, font_sample, key_family, link_button, open_in_editor, phone, popup_button, pref_title, sample_page, sheet_rows};
+use crate::settings::{Choice, DOWNLOAD, FontMenu, FontTarget, PAGE_S, PENDING_DOC, Page, SITE, THEME_CSS, about_icon, badge, button, folded, font_choices, font_info, font_sample, key_family, link_button, open_in_editor, phone, popup_button, pref_title, sample_page, sheet_rows};
 use crate::design::rows::{COLUMN_W, desc, group, row, switch};
 use std::rc::Rc;
 use std::sync::atomic::AtomicU32;
@@ -868,7 +868,7 @@ impl SettingsView {
                 (!cfg!(mobile)).then(|| row(tr("总是在新标签页打开文档", "Always open documents in a new tab"), desc(tr("从侧栏、链接或搜索打开的文档开在新标签页，不替换当前标签页。", "Documents opened from the sidebar, links or search come up in a new tab instead of replacing the current one.")),
                     switch("pref-new-tab", p.new_tab).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.new_tab = !p.new_tab, cx)))).into_any_element()),
                 // macOS keeps running after the last window closes anyway
-                crate::tray::SUPPORTED.then(|| row(tr("关闭窗口后在系统托盘中继续运行", "Keep running in the system tray when windows close"), desc(tr("同步、检查更新照常进行；从托盘菜单或按 Ctrl+Q 退出。", "Sync and update checks go on; quit from the tray menu or with Ctrl+Q.")),
+                crate::tray::SUPPORTED.then(|| row(tr("关闭窗口后在系统托盘中继续运行", "Keep running in the system tray when windows close"), desc(tr("同步照常进行；从托盘菜单或按 Ctrl+Q 退出。", "Sync goes on; quit from the tray menu or with Ctrl+Q.")),
                     switch("pref-tray", p.close_to_tray).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.close_to_tray = !p.close_to_tray, cx)))).into_any_element()),
                 (!cfg!(target_family = "wasm") && crate::autostart::supported()).then(|| row(tr("登录时启动 Quiet", "Open Quiet at login"),
                     desc(if cfg!(target_os = "macos") { tr("登录后在后台运行，不打开窗口。", "It runs in the background after you log in, with no window open.") }
@@ -889,6 +889,9 @@ impl SettingsView {
                         |w, i, cx| w.set_pref(|p| p.search_engine = ["", "baidu", "bing", "duckduckgo", "kagi"][i].into(), cx), cx)
                 }).into_any_element(),
             ]).collect()))
+            // The guides of this version beside the ones there are (a first launch's, maybe older).
+            .child(group("group-guide", None, vec![row(tr("开始指南", "Getting started"), desc(tr("把这个版本的开始指南放进一个新文件夹，已有的指南和文档不变。", "Puts this version’s guide in a new folder; your existing guides and documents stay as they are.")),
+                button("import-guide", tr("重新导入", "Re-import")).on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsAsk::ImportGuides)))).into_any_element()]))
             // who you are here, signed in or not: comments and the version history go by it (last: the user, 2026-12-28)
             .child(group("group-profile", Some(tr("你的资料", "Profile")), self.profile_rows(cx)))
             .into_any_element()
@@ -1368,14 +1371,13 @@ impl SettingsView {
             .child(div().text_size(px(theme::ui_font())).line_height(px(theme::ui_font() + 7.)).text_color(Theme::text_caption()).text_center()
                 // the same line on every platform (the user, 2026-12-18)
                 .child(tr("轻量、美观、高性能的本地笔记，为人与 Agent 协作而生。", "Beautiful, lightweight, high-performance local notes, made for people and agents to work together."))))
-            // The guides of this version beside the ones there are (a first launch's, maybe older).
-            .child(group("group-guide", None, vec![row(tr("开始指南", "Getting started"), desc(tr("把这个版本的开始指南放进一个新文件夹，已有的指南和文档不变。", "Puts this version’s guide in a new folder; your existing guides and documents stay as they are.")),
-                button("import-guide", tr("重新导入", "Re-import")).on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsAsk::ImportGuides)))).into_any_element()]))
             .child(group("group-repo", None, vec![
                 row(tr("官网", "Website"), Some(SITE.trim_start_matches("https://").into()),
                     button("open-site", tr("打开", "Open")).on_click(|_, _, cx| { crate::urls::open(cx, SITE); })).into_any_element(),
-                row(tr("项目主页", "Project page"), Some(REPO.trim_start_matches("https://").into()),
-                    button("open-repo", tr("打开", "Open")).on_click(|_, _, cx| { crate::urls::open(cx, REPO); })).into_any_element()]))
+                row(tr("项目主页", "Project page"), Some(crate::github_star::REPO.trim_start_matches("https://").into()),
+                    button("open-repo", tr("打开", "Open")).on_click(|_, _, cx| { crate::urls::open(cx, crate::github_star::REPO); })).into_any_element(),
+                row(tr("Quiet 是 MIT 开源应用", "Open source under MIT"), desc(tr("喜欢的话，给它点个 Star，让更多人看到。", "If you like Quiet, a star helps more people come across it.")),
+                    crate::github_star::about(button("star-repo", ""), cx)).into_any_element()]))
             .into_any_element()
     }
 }

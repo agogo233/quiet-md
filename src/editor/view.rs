@@ -1683,6 +1683,7 @@ impl Editor {
 
     fn insert_table(&mut self, rows: usize, cols: usize) {
         let t = Table {
+            markdown_widths: None,
             col_widths: vec![100.; cols],
             header_rows: 0,
             header_col: false,
@@ -3138,6 +3139,7 @@ impl Editor {
         if let Some(msg) = self.core.notice.take() {
             self.toast(match msg {
                 "请选中足够的空白单元格再粘贴" => crate::l10n::tr("请选中足够的空白单元格再粘贴", "Select enough empty cells to paste the data."),
+                "请先拆分目标区域的合并单元格再粘贴" => crate::l10n::tr("请先拆分目标区域的合并单元格再粘贴", "Split the merged destination cells before pasting."),
                 _ => msg,
             }, cx);
         }
@@ -4151,7 +4153,12 @@ impl Editor {
             }
             BlockAct::HeaderRow => self.core.table_toggle_header_row(block),
             BlockAct::HeaderCol => self.core.table_toggle_header_col(block),
-            BlockAct::DistributeCols => self.core.table_distribute(block),
+            BlockAct::DistributeCols => {
+                let displayed = if self.full_markdown_tables() {
+                    self.core.table(block).and_then(|t| self.tables.grid_width(block, t.ncols()))
+                } else { None };
+                self.core.table_distribute_in(block, displayed);
+            }
             BlockAct::Caption => {
                 self.core.clear_block_sel();
                 self.core.cell_sel = None;

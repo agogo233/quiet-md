@@ -991,7 +991,7 @@ impl Workspace {
         // Nothing read yet (a first launch, the guides all at `opened == 0`): the default folder's
         // first document in the sidebar's order — the 欢迎使用 guide — opened and picked out in
         // the tree; else the document read last.
-        let id = self.entries.iter().filter(|e| e.meta.opened > 0).max_by_key(|e| e.meta.opened).map(|e| e.id.clone())
+        let id = crate::entries::last_read(&self.entries)
             .or_else(|| self.default_folder().and_then(|row| self.level_entries(Some(&row), cx).iter().find(|e| e.meta.folder.is_none()).map(|e| e.id.clone())))
             .or_else(|| self.entries.iter().find(|e| e.meta.folder.is_none()).map(|e| e.id.clone()));
         match id {
@@ -1172,8 +1172,14 @@ impl Workspace {
                 match r {
                     // Listed by its name until now: its title and words come with it.
                     Ok(()) if w.store.cloud_only(&target).is_none() => { w.entries.set(w.store.list()); w.sort(cx); w.resume_open(&target, window, cx); }
-                    Ok(()) => w.show_toast_kind(ToastKind::Error, crate::l10n::tr("这篇文档仍在从 iCloud 下载", "This document is still downloading from iCloud"), cx),
-                    Err(e) => w.show_toast_with(crate::design::Toast::new(ToastKind::Error, crate::l10n::tr("从 iCloud 下载失败", "Downloading from iCloud failed")).description(e.to_string()), cx),
+                    Ok(()) => {
+                        w.history_open_failed(&target, false);
+                        w.show_toast_kind(ToastKind::Error, crate::l10n::tr("这篇文档仍在从 iCloud 下载", "This document is still downloading from iCloud"), cx);
+                    }
+                    Err(e) => {
+                        w.history_open_failed(&target, false);
+                        w.show_toast_with(crate::design::Toast::new(ToastKind::Error, crate::l10n::tr("从 iCloud 下载失败", "Downloading from iCloud failed")).description(e.to_string()), cx);
+                    }
                 }
                 cx.notify();
             });
@@ -1266,8 +1272,8 @@ impl Workspace {
         let _s = crate::devtools::span("try-open");
         // Another page asked for while a big one is read (the one on screen included): that one
         // is not opened when it is ready.
-        if self.opening.as_deref().is_some_and(|o| o != id) { self.opening = None; self.preloaded = None; cx.notify(); }
-        if self.downloading.as_deref().is_some_and(|o| o != id) { self.downloading = None; cx.notify(); }
+        if self.tabs.cancel_other_read(&mut self.nav, &mut self.opening, id) { self.preloaded = None; cx.notify(); }
+        if self.tabs.cancel_other_read(&mut self.nav, &mut self.downloading, id) { cx.notify(); }
         // A snapshot is on screen: back to the live document before anything
         // else touches the editor.
         if self.history_open(cx) { self.close_history(cx); }
@@ -1334,6 +1340,7 @@ impl Workspace {
         let doc = match doc {
             Ok(d) => d,
             Err(e) => {
+                self.history_open_failed(id, e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound));
                 self.show_toast_with(crate::design::Toast::new(ToastKind::Error, crate::l10n::tr("打开文档失败", "Opening the document failed")).description(crate::l10n::diagnostic(&e.to_string())), cx);
                 cx.notify();
                 return false;
@@ -2933,6 +2940,7 @@ impl Workspace {
         if self.view == View::Default && let Some(row) = if crate::cloud::sync_first() { self.start_top(cx) } else { self.default_folder() } {
             self.folder_current = Some(row.clone());
             self.view = View::Folder;
+            self.visit_folder(&row);
             self.sidebar.update(cx, |s, _| s.expanded.insert(row));
         }
     }

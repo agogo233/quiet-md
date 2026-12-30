@@ -212,7 +212,7 @@ pub(crate) fn thumb_blocks(blocks: &[crate::model::Block], budget: &mut usize, d
                     crate::model::TableCell { blocks: thumb_blocks(&cell.blocks, budget, depth + 1, numbers, eqnos, grids), bg: cell.bg.clone(), valign: cell.valign.clone(),
                         colspan: cell.colspan.min((nc - c) as u32), rowspan: cell.rowspan.min((nr - r) as u32) }
                 }).collect()).collect();
-                BlockKind::Table(crate::model::Table { col_widths: t.col_widths.iter().take(nc).copied().collect(), header_rows: t.header_rows.min(nr), header_col: t.header_col, caption: t.caption.clone(), rows, nowrap: (0..nc).map(|c| t.nowrap(c)).collect() })
+                BlockKind::Table(crate::model::Table { markdown_widths: None, col_widths: t.col_widths.iter().take(nc).copied().collect(), header_rows: t.header_rows.min(nr), header_col: t.header_col, caption: t.caption.clone(), rows, nowrap: (0..nc).map(|c| t.nowrap(c)).collect() })
             }
             BlockKind::Image { src, width, height, .. } => {
                 let mut kind = b.kind.clone();
@@ -1416,14 +1416,8 @@ pub(crate) fn thumb_page_with(e: &Entry, thumb: &Thumb, pad: f32, indent: f32, h
     // A PDF: its first page is the card's whole face, no title over it (the maintainer, 2026-12-27).
     if let Some(face) = pdf_cover::face(&thumb.blocks, if pad < 18. { 10. } else { 18. }) { return face }
     if thumb_blank(e, thumb) {
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .child(img(crate::trash::illus_for("illus/blank-doc.svg")).size(px(64.)))
-                .child(div().mt(px(4.)).text_size(px(14.)).line_height(px(22.)).text_color(Theme::text_placeholder()).child(crate::l10n::text("空白文档")))
+            // Bare paper: no picture, no words (the maintainer, 2026-12-28).
+            div().size_full()
         } else {
             let mut p = div().size_full().p(px(pad)).overflow_hidden().flex().flex_col();
             let (apart, line) = (title > THUMB_TITLE, title + 6.);

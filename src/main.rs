@@ -53,6 +53,7 @@ mod shared_store;
 mod quick_note;
 mod assets;
 mod changelog;
+mod github_star;
 mod releases;
 mod guides;
 mod clipboard;
@@ -332,6 +333,7 @@ fn start(existed: bool, scripted: bool, background: bool, opening: impl FnOnce()
     let mut moved = vec![];
     cx.global::<shared_store::SharedStore>().each(|s| moved.extend(s.migrated.take()));
     for r in moved { changelog::migrated(&r); }
+    if !scripted { github_star::startup(cx) }
     // The top-level folder in front brings its own look (W21).
     perf::timed("top_switched", || app::settings::top_switched(cx));
     // The web build has no global shortcut to register; a scripted run takes ⌘⇧N but registers none.

@@ -28,7 +28,7 @@ LAYERS = [
     ('核心·基础', r'core/(time|lang|paths|perf|app_dirs|proxy|emoji|palette|highlight|natural|spell|file_ids|vfs|order_key|hash|provenance|xml|drop_later|journal|image_bytes|disk|device|\(root\))$'),
     ('核心·实体', r'core/(model|props|comments|block_ref|diagram|picture|spacing|table_model|board_model|app_url|changes|library_paths|app_settings|object_model|doc_kind|feishu_link)$'),
     ('核心·画板引擎', r'core/board$'),
-    ('核心·格式读写', r'core/(markdown|docxml|comment_sidecar|diff|merge|paste|html_page|template|guides|proofing|whiteboard|doc_stats)$'),
+    ('核心·格式读写', r'core/(markdown|docxml|comment_sidecar|diff|merge|paste|html_page|template|guides|proofing|whiteboard|doc_stats|text_file)$'),
     ('核心·编辑内核', r'core/editor$'),
     ('核心·数据库引擎', r'core/table$'),
     ('核心·文档库存储', r'core/(store|search|objects|meta|top_folders|shown|pins|lock|workspace|home|asset_users|versions|writers|data_images|object_codec|zip_export|siyuan|clip_html|merge_file|conflict_record|library_files|links)$'),
@@ -47,7 +47,7 @@ LAYERS = [
     ('桌面·移动与网页', r'app/(phone\w*|ios_\w+|web\w*)$'),
     ('桌面·AI 面板', r'app/(agent_\w+)$'),
     ('桌面·其他', r'app/'),
-    ('桌面·外壳', r'app/(app|main|web|\(root\)|settings|render|window_control|native_header\w*|tray|single_instance|autostart|update|releases|selftest|big_alloc|changelog|usage)$'),
+    ('桌面·外壳', r'app/(app|main|web|\(root\)|settings|render|window_control|native_header\w*|tray|single_instance|autostart|update|releases|selftest|big_alloc|changelog|github_star|usage)$'),
 ]
 SHELL = '桌面·外壳'
 # Layers side by side: a use between two of them, either way, is a violation too (engines don't use each other).

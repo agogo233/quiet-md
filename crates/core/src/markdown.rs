@@ -39,6 +39,9 @@ pub struct Options<'a> {
     /// there): its pictures and files are written relative to it, as `base`'s
     /// are, and the original's relative sources read from it (`resolve_present`).
     pub dir: Option<&'a Path>,
+    /// When Quiet moved the page, old relative paths must be rebased even
+    /// if the reader could recover the same asset at the new depth.
+    pub relocating: bool,
     /// Writing the file itself (not a copy to paste): what a reader would
     /// lose stays (`BLANK` for an empty paragraph, `hold_end`).
     pub file: bool,
@@ -695,6 +698,13 @@ impl Writer<'_> {
     }
 }
 
+/// The same distinction between automatic Markdown widths and explicit overrides
+/// must be used for rendering, committing a resize, and saving the metadata.
+pub fn uses_content_widths(t: &Table) -> bool {
+    if let Some(original) = &t.markdown_widths { return original.as_ref() == t.col_widths.as_slice() }
+    t.col_widths == crate::paste::pipe_table_widths(&t.rows, t.col_widths.len())
+}
+
 /// The column widths of the tables in `blocks` (reading order, nested ones too) for a
 /// Markdown file's Meta: an empty list for a table at the widths its text gives it
 /// (`paste::pipe_table_widths`), none at all when every table is.
@@ -702,8 +712,7 @@ pub fn table_widths(blocks: &[Block]) -> Vec<Vec<f32>> {
     fn walk(blocks: &[Block], out: &mut Vec<Vec<f32>>) {
         for b in blocks {
             if let BlockKind::Table(t) = &b.kind {
-                let own = crate::paste::pipe_table_widths(&t.rows, t.col_widths.len());
-                out.push(if t.col_widths == own { vec![] } else { t.col_widths.clone() });
+                out.push(if uses_content_widths(t) { vec![] } else { t.col_widths.clone() });
             }
             walk(&b.children, out);
         }
@@ -722,6 +731,7 @@ pub fn apply_table_widths(blocks: &mut [Block], widths: &[Vec<f32>]) {
             if let BlockKind::Table(t) = &mut b.kind {
                 if let Some(w) = widths.get(*n).filter(|w| !w.is_empty() && w.len() == t.col_widths.len() && w.iter().all(|x| x.is_finite() && *x > 0.)) {
                     t.col_widths = w.iter().map(|x| x.max(Table::MIN_WIDTH)).collect();
+                    t.markdown_widths = Some(Default::default());
                 }
                 *n += 1;
             }
@@ -959,15 +969,37 @@ fn stale(b: &Block, opts: &Options, absolute: bool) -> bool {
 /// from the file's folder when the file is there; otherwise it stays as it
 /// was, the library's own (`.assets/…`, as older builds wrote it).
 pub fn resolve_present(blocks: &mut [Block], dir: &Path) {
+    resolve_page_images(blocks, dir, None);
+}
+
+/// An external move can leave the wrong number of parent steps. Try only the
+/// exact suffix under the nearest library's assets, after the written path failed.
+fn moved_page_image(dir: &Path, root: &Path, src: &str) -> Option<PathBuf> {
+    let suffix = crate::library_paths::page_asset_suffix(src)?;
+    if !dir.starts_with(root) || suffix.contains(':') { return None }
+    let owner = dir.ancestors().find(|p| *p == root || p.join(crate::library_paths::INTERNAL).join("format.json").fs_is_file())?;
+    let assets = crate::library_paths::assets_in(owner);
+    let decoded = percent_decode(suffix);
+    if crate::paths::is_absolute_anywhere(&decoded) || crate::paths::parts(&decoded).any(|s| s == "..") { return None }
+    let candidate = from_dir(&assets, suffix);
+    if !candidate.fs_is_file() { return None }
+    let base = assets.fs_canonicalize().ok()?;
+    if !base.starts_with(owner.fs_canonicalize().ok()?) || !candidate.fs_canonicalize().ok()?.starts_with(base) { return None }
+    Some(candidate)
+}
+
+pub(crate) fn resolve_page_images(blocks: &mut [Block], dir: &Path, library: Option<&Path>) {
     for b in blocks.iter_mut() {
-        resolve_present(&mut b.children, dir);
+        resolve_page_images(&mut b.children, dir, library);
         if let BlockKind::Table(t) = &mut b.kind {
-            for cell in t.rows.iter_mut().flatten() { resolve_present(&mut cell.blocks, dir); }
+            for cell in t.rows.iter_mut().flatten() { resolve_page_images(&mut cell.blocks, dir, library); }
         }
         let BlockKind::Image { src, .. } = &mut b.kind else { continue };
         if src.contains("://") || src.starts_with("data:") || Path::new(src.as_str()).fs_is_absolute() { continue }
         let path = from_dir(dir, src);
-        if path.fs_is_file() || crate::vfs::lazy(&path) { *src = path.to_string_lossy().into_owned(); }
+        let found = if path.fs_is_file() || crate::vfs::lazy(&path) { Some(path) }
+            else { library.and_then(|root| moved_page_image(dir, root, src)) };
+        if let Some(file) = found { *src = file.to_string_lossy().into_owned(); }
     }
 }
 
@@ -1653,7 +1685,7 @@ fn grouped_lines(body: &str, opts: &Options) -> Option<String> {
 /// relative to the file's folder).
 pub fn write_file_with(doc: &Document, front: &str, opts: &Options) -> Export {
     let refs = opts.original.filter(|o| o.contains("]:")).map(|o| crate::paste::link_defs(&o.lines().collect::<Vec<_>>())).filter(|d| !d.is_empty());
-    let opts = Options { in_place: true, file: true, library_dir: opts.library_dir, base: opts.base, name: opts.name, copied: opts.copied, original: opts.original, wiki: opts.wiki, dir: opts.dir, mentions: opts.mentions, attach: opts.attach, refs: refs.as_ref(), tables: opts.tables, ..Default::default() };
+    let opts = Options { in_place: true, file: true, relocating: opts.relocating, library_dir: opts.library_dir, base: opts.base, name: opts.name, copied: opts.copied, original: opts.original, wiki: opts.wiki, dir: opts.dir, mentions: opts.mentions, attach: opts.attach, refs: refs.as_ref(), tables: opts.tables, ..Default::default() };
     let mut w = Writer { opts: &opts, files: vec![], generated: vec![], missing: 0, nest: None };
     let _bare = BareHtml::set(opts.original.is_none());
     let mut pieces = w.pieces(&doc.blocks);
@@ -1710,7 +1742,34 @@ fn preserve(original: &str, pieces: &[Piece], opts: &Options, strict: bool, leas
         // (a file that did not end in a line break still does not)
         if !norm.ends_with('\n') && norm.trim_end().ends_with(lost[lost.len() - 1]) { out.pop(); }
     }
-    if crlf { out.replace('\n', "\r\n") } else { out }
+    if !crlf { return out }
+    if body.len() - norm.len() == norm.bytes().filter(|b| *b == b'\n').count() {
+        return out.replace('\n', "\r\n");
+    }
+    mixed_endings(body, &out)
+}
+
+// Keep each original line ending in files edited across platforms (#846).
+// A replacement takes the ending of the line it replaces. Additional lines
+// follow their neighbour without shifting the endings of the untouched tail.
+fn mixed_endings(body: &str, out: &str) -> String {
+    let old: Vec<_> = body.split_inclusive('\n').collect();
+    let matched = match_pieces(&body.lines().collect::<Vec<_>>(), &out.lines().collect::<Vec<_>>());
+    let mut result = String::with_capacity(out.len());
+    let mut cursor = 0;
+    let mut crlf = old.first().is_some_and(|l| l.ends_with("\r\n"));
+    let mut anchors = matched.iter().flatten().copied().peekable();
+    for (line, index) in out.split_inclusive('\n').zip(&matched) {
+        let Some(text) = line.strip_suffix('\n') else { result.push_str(line); break };
+        if let Some(i) = index { cursor = *i; anchors.next(); }
+        if let Some(source) = old.get(cursor).filter(|s| s.ends_with('\n') && anchors.peek().is_none_or(|i| cursor < *i)) {
+            crlf = source.ends_with("\r\n");
+        }
+        result.push_str(text);
+        result.push_str(if crlf { "\r\n" } else { "\n" });
+        cursor += 1;
+    }
+    result
 }
 
 /// `preserve` of a body (no front matter, `\n` line breaks): the file's, or
@@ -1727,7 +1786,7 @@ fn preserve_body(norm: &str, pieces: &[Piece], opts: &Options, strict: bool, lea
     // those stay written as they are.
     let absolute: Vec<bool> = blocks.iter().map(|b| opts.dir.is_some() && stale(b, opts, true)).collect();
     if let Some(dir) = opts.base { resolve_images(&mut blocks, dir); }
-    if let Some(dir) = opts.dir { resolve_present(&mut blocks, dir); }
+    if let Some(dir) = opts.dir { resolve_page_images(&mut blocks, dir, opts.library_dir.filter(|_| !opts.relocating)); }
     if let Some((dir, vault)) = opts.wiki { wiki_images(&mut blocks, dir, vault); }
     // The file's blocks as written now, each with the lines it came from.
     let mut old: Vec<(String, (usize, usize), bool)> = vec![];
@@ -2014,7 +2073,7 @@ fn reads_as(body: &str, canonical: &str, opts: &Options) -> bool {
     let read = || file_blocks(body).0;
     let mut blocks = match opts.refs { Some(r) => crate::paste::with_refs(r, read), None => read() };
     if let Some(dir) = opts.base { resolve_images(&mut blocks, dir); }
-    if let Some(dir) = opts.dir { resolve_present(&mut blocks, dir); }
+    if let Some(dir) = opts.dir { resolve_page_images(&mut blocks, dir, opts.library_dir.filter(|_| !opts.relocating)); }
     if let Some((dir, vault)) = opts.wiki { wiki_images(&mut blocks, dir, vault); }
     let mut w = Writer { opts, files: vec![], generated: vec![], missing: 0, nest: None };
     let mut pieces = w.pieces(&blocks);
@@ -2334,7 +2393,7 @@ fn inline(t: &RichText, files: &mut impl FnMut(&InlineKind) -> Option<String>) -
             continue;
         }
         // Emphasis markers must hug the text: keep outer spaces outside (code's are its own).
-        let own = m.code && !s.trim().is_empty();
+        let own = m.code;
         let body = if own { s.as_str() } else { s.trim() };
         let mut lead = if own { "" } else { &s[..s.len() - s.trim_start().len()] };
         let trail = if own { "" } else { &s[s.trim_end().len()..] };
@@ -2362,16 +2421,15 @@ fn inline(t: &RichText, files: &mut impl FnMut(&InlineKind) -> Option<String>) -
             // Longer than any run of backticks inside, set off by spaces where one is at an end.
             let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
             let tick = "`".repeat(longest + 1);
-            // (a reader takes one space off each end where both have one)
-            let pad = if body.starts_with('`') || body.ends_with('`') || body.starts_with(' ') && body.ends_with(' ') { " " } else { "" };
+            // (a reader takes one space off each end where both have one, except for all spaces)
+            let pad = if body.starts_with('`') || body.ends_with('`') || body.starts_with(' ') && body.ends_with(' ') && !body.trim_matches(' ').is_empty() { " " } else { "" };
             format!("{tick}{pad}{body}{pad}{tick}")
         } else {
             // Embeds, and footnotes (`[^1]`, a definition's `[^1]:`), stay as written: escaped they would be text.
-            static EMBED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"!\[\[[^\[\]\r\n]+\]\]|!\[[^\[\]\r\n]*\]\((?:<[^<>\r\n]*>[^()\r\n]*|[^()\r\n]+)\)|\[\^[^\[\]\^\\\s]+\]").unwrap());
             let mut escaped = String::new();
             let mut end = 0;
             // `[^1](x)` would read back as a link: that one is escaped.
-            for span in EMBED.find_iter(body).filter(|m| !(m.as_str().starts_with("[^") && body[m.end()..].starts_with('('))) {
+            for span in crate::model::MARKDOWN_EMBED.find_iter(body).filter(|m| !(m.as_str().starts_with("[^") && body[m.end()..].starts_with('('))) {
                 escaped.push_str(&escape_in(&line, at + lead.len() + end..at + lead.len() + span.start()));
                 wrapped |= run_on(&mut escaped, 0, span.as_str()).is_some();
                 escaped.push_str(span.as_str());
@@ -2552,6 +2610,14 @@ mod tests {
         let once = write_file(&doc, "", None);
         assert!(once.contains(r#"align="right""#), "{once}");
         assert_eq!(write_file(&parse_file(&once, "t", None), "", None), once);
+    }
+
+    #[test]
+    fn code_spans_of_spaces_keep_their_marks_and_width() {
+        for line in ["a` `b", "a`  `b", "a`   `b", "a`  x  `b"] {
+            let doc = parse_file(line, "t", None);
+            assert_eq!(write_file(&doc, "", None).trim_end(), line);
+        }
     }
 
     #[test]
@@ -2746,12 +2812,30 @@ mod tests {
     }
 
     #[test]
+    fn manual_widths_survive_reorder_matching_old_snapshot() {
+        let mut t = Table { markdown_widths: Some(vec![50., 80.].into()), col_widths: vec![80., 50.],
+            header_rows: 1, header_col: false, caption: None, rows: vec![vec![TableCell::empty(); 2]], nowrap: vec![] };
+        t.move_cols(0..1, 2);
+        assert_eq!(t.col_widths, vec![50., 80.]);
+        assert!(!uses_content_widths(&t));
+    }
+
+    #[test]
+    fn manual_widths_survive_reopen_when_content_matches() {
+        let mut doc = parse_file("| a | b |\n| --- | --- |\n| 1 | 2 |\n", "Table", None);
+        let BlockKind::Table(t) = &doc.blocks[0].kind else { panic!() };
+        let saved = vec![t.col_widths.clone()];
+        apply_table_widths(&mut doc.blocks, &saved);
+        assert_eq!(table_widths(&doc.blocks), saved);
+    }
+
+    #[test]
     fn table_block_attachments_are_copied_on_export() {
         let root = crate::vfs::TestDir::new("quiet-table-assets");
         crate::vfs::create_dir_all(root.join(".assets")).unwrap();
         crate::vfs::write(root.join(".assets/map.png"), b"map").unwrap();
         crate::vfs::write(root.join(".assets/spec.pdf"), b"spec").unwrap();
-        let mut table = Table { col_widths: vec![], header_rows: 0, header_col: false, caption: None, rows: vec![vec![TableCell::empty()]], nowrap: vec![] };
+        let mut table = Table { markdown_widths: None, col_widths: vec![], header_rows: 0, header_col: false, caption: None, rows: vec![vec![TableCell::empty()]], nowrap: vec![] };
         table.rows[0][0].blocks = vec![
             Block::new(BlockKind::Image { src_kind: "path".into(), src: ".assets/map.png".into(), width: None, height: None, caption: None, crop: None, share: None }, RichText::default()),
             Block::new(BlockKind::File(FileBlock { src_kind: "path".into(), src: ".assets/spec.pdf".into(), name: "Spec".into(), view: FileView::Card }), RichText::default()),
@@ -2771,7 +2855,7 @@ mod tests {
         let mut text = RichText::plain("before ");
         text.push("\u{fffc}", Marks { inline: Some(crate::docxml::to_inline(InlineKind::File(file))), ..Default::default() });
         text.push(" after", Marks::default());
-        let mut table = Table { col_widths: vec![], header_rows: 0, header_col: false, caption: None, rows: vec![vec![TableCell::empty()]], nowrap: vec![] };
+        let mut table = Table { markdown_widths: None, col_widths: vec![], header_rows: 0, header_col: false, caption: None, rows: vec![vec![TableCell::empty()]], nowrap: vec![] };
         table.rows[0][0].blocks = vec![Block::new(BlockKind::Text, text.clone())];
         let doc = Document { blocks: vec![Block::new(BlockKind::Text, text), Block::new(BlockKind::Table(table), RichText::default())], ..Default::default() };
         let out = export(&doc, &Options { assets: Some("out.assets"), library_dir: Some(&root), ..Default::default() });
@@ -2894,6 +2978,31 @@ mod tests {
         assert_eq!(link(&pasted[0]), [("this".into(), "https://a.b/c".into())]);
         assert!(pasted.iter().all(|b| !b.text.text.contains("https://a.b/c")), "{pasted:?}");
         assert_eq!(to_markdown(&parse_file(src, "t", None)).lines().find(|l| l.starts_with("See")), Some("See the [syntax](https://daringfireball.net/projects/markdown/syntax#link), the [Docs](https://docs.example.com/a) and [Home](https://example.com) or [home](https://example.com)."));
+    }
+
+    #[test]
+    fn moved_page_images_stay_in_their_library() {
+        use crate::vfs;
+        let root = vfs::TestDir::new("page-image");
+        let dir = root.join("Nested/Notes");
+        let assets = root.join(".assets");
+        vfs::create_dir_all(&dir).unwrap();
+        vfs::create_dir_all(&assets).unwrap();
+        vfs::write(assets.join("a b.png"), b"image").unwrap();
+        let lookup = |s| moved_page_image(&dir, &root, s);
+        assert_eq!(lookup("../.assets/a%20b.png?v=1"), Some(assets.join("a b.png")));
+        assert_eq!(lookup("../.assets/other/a%20b.png"), None);
+        assert_eq!(lookup("../.assets/%2e%2e/.assets/a%20b.png"), None);
+        assert_eq!(lookup("../images/a%20b.png"), None);
+        #[cfg(unix)]
+        {
+            vfs::write(root.join("other.png"), b"outside").unwrap();
+            std::os::unix::fs::symlink(root.join("other.png"), assets.join("link.png")).unwrap();
+            assert_eq!(lookup("../.assets/link.png"), None);
+        }
+        vfs::create_dir_all(root.join("Nested/.quiet")).unwrap();
+        vfs::write(root.join("Nested/.quiet/format.json"), b"{}").unwrap();
+        assert_eq!(lookup("../.assets/a%20b.png"), None);
     }
 
     /// Obsidian / Typora pictures: a `file://` link with `?lastModify=…` (and a relative one with
@@ -3205,6 +3314,17 @@ mod tests {
 
     /// An `<img>` line is a picture like `![](…)`: relative paths resolve
     /// beside the file, and saving keeps the tag as written.
+    #[test]
+    fn editing_mixed_endings_keeps_the_other_lines_byte_for_byte() {
+        for original in ["one\r\ntwo\n\r\nthree\nfour", "one\ntwo\r\n\nthree\r\nfour\n"] {
+            assert_eq!(preserved(original, |_| {}), original);
+            let edited = preserved(original, |d| d.blocks[1] = Block::text("修改"));
+            assert_eq!(edited, original.replace("two", "修改"));
+        }
+        assert_eq!(mixed_endings("one\r\ntwo\nthree\r\n", "one\nnew\ntwo\nthree\n"), "one\r\nnew\r\ntwo\nthree\r\n");
+        assert_eq!(mixed_endings("one\r\ntwo\nthree\r\n", "two\nthree\n"), "two\nthree\r\n");
+    }
+
     #[test]
     fn html_images() {
         let src = "a\n\n<img src=\"img/a%20b.png\" width=\"240\">\n\n<img src=\"https://file.oss/image.png\" alt=\"\" width=\"auto\" height=\"auto\" >\n";
@@ -4023,7 +4143,7 @@ mod tests {
     #[test]
     fn exports_tables() {
         let cell = |s: &str| TableCell { blocks: vec![Block::text(s)], ..TableCell::empty() };
-        let t = Table { col_widths: vec![], header_rows: 1, header_col: false, caption: None, rows: vec![vec![cell("a"), cell("b|c")], vec![cell("1")]], nowrap: vec![] };
+        let t = Table { markdown_widths: None, col_widths: vec![], header_rows: 1, header_col: false, caption: None, rows: vec![vec![cell("a"), cell("b|c")], vec![cell("1")]], nowrap: vec![] };
         let opts = Options::default();
         let mut writer = Writer { opts: &opts, files: vec![], generated: vec![], missing: 0, nest: None };
         assert_eq!(table(&t, &mut writer), "| a | b\\|c |\n| --- | --- |\n| 1 |  |");
@@ -4046,7 +4166,7 @@ mod tests {
             b.align = align;
             TableCell { blocks: vec![b], ..TableCell::empty() }
         };
-        let t = Table { col_widths: vec![], header_rows: 1, header_col: false, caption: None, rows: vec![vec![cell("h", Align::Left)], vec![cell("1", Align::Justify)]], nowrap: vec![] };
+        let t = Table { markdown_widths: None, col_widths: vec![], header_rows: 1, header_col: false, caption: None, rows: vec![vec![cell("h", Align::Left)], vec![cell("1", Align::Justify)]], nowrap: vec![] };
         let doc = Document { title: RichText::plain("t"), blocks: vec![Block::new(BlockKind::Table(t), RichText::default())], ..Default::default() };
         assert_eq!(write_file(&doc, "", None).trim_end(), "| h |\n| --- |\n| 1 |");
         assert!(losses(&doc).contains(&Loss::Align), "{:?}", losses(&doc));
